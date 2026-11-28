@@ -145,6 +145,15 @@ func (d *DB) UpdateUserProfile(ctx context.Context, id string, name, avatar *str
 	return err
 }
 
+// SetUserAvatar stores the portrait an account shows. It leaves the nickname
+// alone, so a provider portrait can be applied without touching the profile
+// the user already set up.
+func (d *DB) SetUserAvatar(ctx context.Context, id, avatar string) error {
+	_, err := d.ExecContext(ctx, `UPDATE users SET avatar = ?, updated_at = ? WHERE id = ?`,
+		avatar, time.Now().UnixMilli(), id)
+	return err
+}
+
 func (d *DB) MarkEmailVerified(ctx context.Context, id string) error {
 	now := time.Now().UnixMilli()
 	_, err := d.ExecContext(ctx, `UPDATE users SET email_verified_at = ?, updated_at = ? WHERE id = ?`, now, now, id)

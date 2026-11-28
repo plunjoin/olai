@@ -41,13 +41,6 @@
         <p>{{ stateMessage }}</p>
       </div>
 
-      <p v-if="!data.enabled" class="adm-note">
-        {{ t('整站更新尚未启用。请在下方「版本与更新」中开启，并填写 GitHub 仓库、部署工作流和令牌。') }}
-      </p>
-      <p v-else-if="!data.configured" class="adm-note">
-        {{ t('整站更新配置不完整。请填写仓库、工作流、分支和 GitHub 令牌后再试。') }}
-      </p>
-
       <div class="adm-update-actions">
         <label class="adm-update-field">
           <span>{{ t('选择版本') }}</span>
@@ -159,7 +152,7 @@ const phase = computed<UpdatePhase>(() => {
     if (run.status === 'waiting') return 'waiting';
     return run.status === 'in_progress' ? 'deploying' : 'starting';
   }
-  if (data.value?.error) return 'failed';
+  if (data.value?.error && data.value.enabled && data.value.configured) return 'failed';
   const finished = data.value?.runs[0];
   if (finished?.status === 'completed' && finished.conclusion === 'success' && finished.id === lastCompletedRunId) return 'completed';
   if (finished?.status === 'completed' && finished.conclusion !== 'success' && finished.id === lastCompletedRunId) return 'rolled_back';
@@ -174,8 +167,10 @@ const latestRun = computed(() => data.value?.runs[0] ?? null);
 const latestRunFinished = computed(() => latestRun.value?.status === 'completed');
 const stateMessage = computed(() => {
   if (message.value) return message.value.text;
+  if (!data.value?.enabled) return t('整站更新尚未启用。请在下方「版本与更新」中开启，并填写 GitHub 仓库、部署工作流和令牌。');
+  if (!data.value.configured) return data.value.error || t('整站更新配置不完整。请填写仓库、工作流、分支和 GitHub 令牌后再试。');
   if (disconnected.value) return t('部署期间连接中断；页面会自动重试，无需手动刷新。');
-  if (data.value?.error) return data.value.error;
+  if (data.value?.error && data.value.enabled && data.value.configured) return data.value.error;
   const run = active.value;
   if (run) {
     if (run.status === 'waiting') return t('需要在 GitHub 的 production 环境中审批。部署完成后站点会自动切换版本。');
