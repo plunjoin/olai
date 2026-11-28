@@ -367,6 +367,11 @@ const dict: Record<string, string> = {
   'GitHub 请求代理': 'GitHub request proxy',
   'GitHub 固定 IP': 'GitHub fixed IP',
   'Google 请求代理': 'Google request proxy',
+  '回调地址': 'Callback URL',
+  '留空时使用默认的 {SITE_ORIGIN}/api/auth/google/callback。仅当 Google 后台登记的是其他地址时才需要改。':
+    'Leave empty to use the default {SITE_ORIGIN}/api/auth/google/callback. Only change it when the Google console holds a different address.',
+  '留空时使用默认的 {SITE_ORIGIN}/api/auth/github/callback。仅当 GitHub 后台登记的是其他地址时才需要改。':
+    'Leave empty to use the default {SITE_ORIGIN}/api/auth/github/callback. Only change it when the GitHub console holds a different address.',
   'SMTP 主机': 'SMTP host',
   'SMTP 端口': 'SMTP port',
   '隐式 TLS': 'Implicit TLS',

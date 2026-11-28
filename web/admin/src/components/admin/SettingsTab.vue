@@ -108,9 +108,16 @@ const CALLBACK_PROVIDERS: Record<string, string> = {
   GITHUB_CLIENT_ID: 'github',
   GOOGLE_CLIENT_ID: 'google',
 };
+// The redirect URI can be overridden per provider, so an unsaved override must
+// be reflected in the hint right away or it would contradict the field below.
+const CALLBACK_OVERRIDES: Record<string, string> = {
+  google: 'GOOGLE_REDIRECT_URI',
+};
 function callbackHint(key: string) {
   const provider = CALLBACK_PROVIDERS[key];
   if (!provider) return '';
+  const override = CALLBACK_OVERRIDES[provider];
+  if (override && draft.value[override]?.trim()) return draft.value[override].trim();
   return data.value?.oauthCallbacks?.[provider] ?? '';
 }
 async function copyCallback(key: string) {

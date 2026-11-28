@@ -21,6 +21,7 @@ func googleProvider() oauthProvider {
 		Name:            "google",
 		ClientIDKey:     "GOOGLE_CLIENT_ID",
 		ClientSecretKey: "GOOGLE_CLIENT_SECRET",
+		RedirectURIKey:  "GOOGLE_REDIRECT_URI",
 		AuthorizeURL:    googleAuthorizeURL,
 		TokenURL:        googleTokenURL,
 		Scope:           "openid email profile",
@@ -61,5 +62,8 @@ func parseGoogleProfile(object map[string]any) (*oauthProfile, error) {
 	if len(sub) > 255 {
 		return nil, &oauthError{code: "profile"}
 	}
-	return &oauthProfile{ID: sub, Email: email}, nil
+	// Google's userinfo carries the account picture. It is kept only as a
+	// download source; the picture itself is stored locally afterwards.
+	picture, _ := object["picture"].(string)
+	return &oauthProfile{ID: sub, Email: email, AvatarURL: strings.TrimSpace(picture)}, nil
 }

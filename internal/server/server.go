@@ -267,6 +267,9 @@ func (s *Server) Handler() http.Handler {
 			http.NotFound(w, r)
 			return
 		}
+		if s.serveOAuthRedirect(w, r) {
+			return
+		}
 		s.handlePage(w, r)
 	})
 }

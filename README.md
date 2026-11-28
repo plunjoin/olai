@@ -216,10 +216,11 @@ go run .
 #### 使用 Google 登录
 
 配置 `GOOGLE_CLIENT_ID` 和 `GOOGLE_CLIENT_SECRET` 后，登录页会显示「使用 Google 登录」；未配置时入口自动隐藏。Google 账号使用稳定的 `sub` 作为身份主键，只有 `email_verified=true` 的邮箱才会用于创建或关联本站账号：邮箱已存在时登录原账号，新邮箱会创建账号，注册时携带的邀请码也会记录邀请关系。授权失败会回到 `/login?google_error=…` 并显示具体原因。
-
 在 Google Cloud Console 创建 **Web application** 类型的 OAuth 客户端：Authorized redirect URI 填 `{SITE_ORIGIN}/api/auth/google/callback`（本地开发为 `http://localhost:4321/api/auth/google/callback`），scope 只需 `openid email profile`。开发期 OAuth 同意屏可保持 Testing 并添加测试账号；正式上线前发布为 In production，并将 `SITE_ORIGIN` 配置为与 Google 后台完全一致的公开域名。登录使用一次性 state Cookie 与 PKCE（S256）校验来源，回调后立即删除。
 
 **回调地址必须逐字符一致**：Google 校验 redirect_uri 时不做路径前缀匹配，末尾斜杠、有无路径都算不同地址，不一致只会得到一个 `redirect_uri_mismatch` 错误页。后台“系统设置 → GitHub 登录 / Google 登录”的 Client ID 一栏下方会直接显示本服务实际使用的回调地址（带复制按钮），把它原样填进第三方平台即可，不必自行推算。反向代理部署时该地址由 `SITE_ORIGIN` 决定，先确认 `SITE_ORIGIN` 与浏览器地址栏的公开域名一致。
+
+**控制台里只有裸 origin 时**：Google 允许把 `https://example.com` 这种不带路径的地址登记为回调地址，但服务端的默认回调是 `/api/auth/google/callback`，两者对不上就是 `redirect_uri_mismatch`。此时在后台“系统设置 → Google 登录 → 回调地址”填上控制台里登记的那个地址（例如 `https://olai.cc`），服务端会改用它，Google 回调到站点根路径时也会被正确接住并完成登录，不必再去控制台改。留空则使用默认的 `{SITE_ORIGIN}/api/auth/google/callback`。
 
 改完 Cloud Console 后可以立刻自测，不需要真的走一遍登录：
 
@@ -233,6 +234,19 @@ python scripts/verify-oauth-redirect.py \
 输出 `结果 : ok` 表示该地址已被接受；`mismatch` 表示控制台里没有这一条（核对是否加在了同一个 OAuth 客户端、是否落在“已获授权的重定向 URI”而不是“已获授权的 JavaScript 来源”）；`invalid_client` 表示客户端 ID 填错了。脚本只做一次无登录的授权请求，不消耗配额也不需要真实账号；本机需要代理时加 `--proxy`（或设置 `HTTPS_PROXY`），否则省略。
 
 若服务器无法直连 `oauth2.googleapis.com` / `openidconnect.googleapis.com`，可设置 `GOOGLE_PROXY`（留空读取 `HTTPS_PROXY` / `https_proxy`）；该代理只影响服务端换取令牌和读取用户信息，不改变浏览器到 `accounts.google.com` 的连接。**Google 登录页在中国大陆普通网络不可访问**，因此它只能作为海外用户的可选登录方式，不能替代邮箱密码或 GitHub 登录。
+
+#### 第三方登录的默认头像
+
+用 GitHub 或 Google 登录时，服务端会读取第三方账号的头像地址（GitHub 的 `avatar_url`、Google 的 `picture`），并在**新账号创建时**把图片下载到本站的私有对象存储，作为该账号的默认头像。图片按和手动上传头像完全一样的形式存放（数据库里是 `upload:<uuid>`），因此游客看到的头像和作者自己看到的完全一致。
+
+这样做而不是直接引用第三方图片地址，有两个原因：站点的 CSP 禁止加载第三方图片，而直接引用会把每一位访客的 IP 泄露给 Google 或 GitHub。下载时只接受该平台自己的图片域名（`*.googleusercontent.com` / `*.githubusercontent.com`），并且每个跳转都会重新校验，所以第三方无法借重定向把下载引到别处。
+
+需要注意的几点：
+
+- 只在**账号创建时**设置一次。已经存在的账号再次用第三方登录时，用户自己挑选的头像不会被覆盖。
+- 需要启用对象存储（`OSS_ENABLED=true`）；未启用时跳过这一步，账号照常创建，只是沿用默认头像。
+- 下载失败（网络不通、第三方没有头像、图片不是 PNG/JPG/WebP/GIF、超过 2 MB）不会阻断登录，账号照常创建，日志里会记录一条「第三方头像保存失败」。
+- 头像下载走该平台自己的代理设置（`GITHUB_PROXY` / `GOOGLE_PROXY`），与读取用户信息用的是同一个代理。
 
 ### 管理后台
 

@@ -7,8 +7,11 @@ import (
 	"strings"
 )
 
-const (
-	githubAuthorize = "https://github.com/login/oauth/authorize"
+const githubAuthorize = "https://github.com/login/oauth/authorize"
+
+// The endpoints are variables so tests can point the token and profile calls
+// at a local fake without touching the global default transport.
+var (
 	githubTokenURL  = "https://github.com/login/oauth/access_token"
 	githubUserURL   = "https://api.github.com/user"
 	githubEmailsURL = "https://api.github.com/user/emails"
@@ -19,6 +22,7 @@ func githubProvider() oauthProvider {
 		Name:            "github",
 		ClientIDKey:     "GITHUB_CLIENT_ID",
 		ClientSecretKey: "GITHUB_CLIENT_SECRET",
+		RedirectURIKey:  "GITHUB_REDIRECT_URI",
 		AuthorizeURL:    githubAuthorize,
 		TokenURL:        githubTokenURL,
 		Scope:           "read:user user:email",
@@ -92,5 +96,8 @@ func fetchGitHubProfile(ctx context.Context, s *Server, p oauthProvider, token s
 	if id == "" || login == "" || email == "" {
 		return nil, &oauthError{code: "email"}
 	}
-	return &oauthProfile{ID: id, Email: email}, nil
+	// The user endpoint carries the account picture. It is kept only as a
+	// download source; the picture itself is stored locally afterwards.
+	avatar, _ := user["avatar_url"].(string)
+	return &oauthProfile{ID: id, Email: email, AvatarURL: strings.TrimSpace(avatar)}, nil
 }

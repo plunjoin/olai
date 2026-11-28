@@ -110,11 +110,13 @@ var Defs = []Def{
 	{Key: "GITHUB_CLIENT_SECRET", Group: "GitHub 登录", Label: "Client Secret", Type: TypeSecret, Default: "", Secret: true},
 	{Key: "GITHUB_PROXY", Group: "GitHub 登录", Label: "GitHub 请求代理", Type: TypeText, Default: "", Max: intp(500), Help: "例如 http://127.0.0.1:7890。留空时读取 HTTPS_PROXY。"},
 	{Key: "GITHUB_RESOLVE_IP", Group: "GitHub 登录", Label: "GitHub 固定 IP", Type: TypeText, Default: "", Max: intp(100), Help: "没有代理时的备选方案；网络恢复后请留空。"},
+	{Key: "GITHUB_REDIRECT_URI", Group: "GitHub 登录", Label: "回调地址", Type: TypeText, Default: "", Max: intp(500), Help: "留空时使用默认的 {SITE_ORIGIN}/api/auth/github/callback。仅当 GitHub 后台登记的是其他地址时才需要改。"},
 
 	// Google 登录
 	{Key: "GOOGLE_CLIENT_ID", Group: "Google 登录", Label: "Client ID", Type: TypeText, Default: "", Max: intp(200)},
 	{Key: "GOOGLE_CLIENT_SECRET", Group: "Google 登录", Label: "Client Secret", Type: TypeSecret, Default: "", Secret: true},
 	{Key: "GOOGLE_PROXY", Group: "Google 登录", Label: "Google 请求代理", Type: TypeSecret, Default: "", Secret: true, Help: "例如 http://127.0.0.1:7890。留空时读取 HTTPS_PROXY。"},
+	{Key: "GOOGLE_REDIRECT_URI", Group: "Google 登录", Label: "回调地址", Type: TypeText, Default: "", Max: intp(500), Help: "留空时使用默认的 {SITE_ORIGIN}/api/auth/google/callback。仅当 Google 后台登记的是其他地址时才需要改。"},
 
 	// 出站邮件
 	{Key: "MAIL_HOST", Group: "出站邮件", Label: "SMTP 主机", Type: TypeText, Default: "", Max: intp(253), Help: "例如 mail.bllii.com。留空时回退到 .env。"},

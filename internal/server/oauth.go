@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log"
 	"net"
 	"net/http"
 	"net/url"
@@ -29,6 +30,7 @@ type oauthProvider struct {
 	Name            string
 	ClientIDKey     string
 	ClientSecretKey string
+	RedirectURIKey  string
 	AuthorizeURL    string
 	TokenURL        string
 	Scope           string
@@ -45,6 +47,10 @@ type oauthProvider struct {
 type oauthProfile struct {
 	ID    string
 	Email string
+	// AvatarURL is the provider's own portrait address. It is only a hint:
+	// the picture is downloaded and stored locally before it is used, so a
+	// third-party host is never loaded by a visitor's browser.
+	AvatarURL string
 }
 
 var errAccountBanned = errors.New("account banned")
@@ -94,8 +100,88 @@ func oauthStateCookiePath(p oauthProvider, secure bool) string {
 	return "/api/auth/" + p.Name
 }
 
+// oauthCookiePath scopes the state and verifier cookies so the browser sends
+// them back to the callback. It follows the configured redirect URI: a
+// callback on the site root needs a root-scoped cookie, otherwise the browser
+// withholds it and the flow fails the state check.
+func (s *Server) oauthCookiePath(r *http.Request, p oauthProvider, secure bool) string {
+	path := oauthStateCookiePath(p, secure)
+	if secure {
+		return path
+	}
+	if oauthRedirectPath(s, r, p) == "/" {
+		return "/"
+	}
+	return path
+}
+
 func oauthBase(s *Server, r *http.Request) string {
 	return strings.TrimRight(s.Mail.SiteOrigin(s.siteOrigin(r)), "/")
+}
+
+// oauthRedirectURI returns the exact redirect_uri sent to the provider and
+// used when exchanging the code. Providers compare it byte for byte, so the
+// start handler, the token exchange and the admin console must all agree on
+// one value. GOOGLE_REDIRECT_URI overrides the default so an installation
+// whose provider console holds a different registered URI (for example a bare
+// origin) still works without editing the console.
+func oauthRedirectURI(s *Server, r *http.Request, p oauthProvider) string {
+	if override := strings.TrimSpace(s.Settings.Get(p.RedirectURIKey)); override != "" {
+		return override
+	}
+	return oauthBase(s, r) + "/api/auth/" + p.Name + "/callback"
+}
+
+// oauthRedirectPath returns the request path the provider will redirect back
+// to, derived from the configured redirect_uri. When that URI points at the
+// site root (a bare origin is a valid Google registration), the callback
+// arrives at "/" instead of the usual provider path, so the router has to
+// serve it there as well.
+func oauthRedirectPath(s *Server, r *http.Request, p oauthProvider) string {
+	uri := oauthRedirectURI(s, r, p)
+	parsed, err := url.Parse(uri)
+	if err != nil {
+		return "/api/auth/" + p.Name + "/callback"
+	}
+	path := parsed.Path
+	if path == "" {
+		return "/"
+	}
+	return path
+}
+
+// serveOAuthRedirect handles a provider callback that arrives on a path other
+// than the provider's own route. Google accepts a bare origin as an authorized
+// redirect URI, so an installation whose console holds "https://example.com"
+// gets its callback on "/" — the site root — where the SPA would otherwise
+// render. The provider's own path is left to the router; only the extra path
+// is served here.
+func (s *Server) serveOAuthRedirect(w http.ResponseWriter, r *http.Request) bool {
+	if r.Method != http.MethodGet {
+		return false
+	}
+	for _, name := range []string{"github", "google"} {
+		p, ok := oauthProviderByName(name)
+		if !ok {
+			continue
+		}
+		own := "/api/auth/" + p.Name + "/callback"
+		if r.URL.Path == own {
+			return false
+		}
+		if oauthRedirectPath(s, r, p) != r.URL.Path {
+			continue
+		}
+		// A request without the provider's parameters is just a visit to that
+		// page; only the callback carries state and code.
+		if r.URL.Query().Get("state") == "" && r.URL.Query().Get("code") == "" &&
+			r.URL.Query().Get("error") == "" {
+			return false
+		}
+		s.handleOAuthCallback(name)(w, r)
+		return true
+	}
+	return false
 }
 
 func (s *Server) oauthEnabled(p oauthProvider) bool {
@@ -178,14 +264,15 @@ func (s *Server) handleOAuthStart(name string) http.HandlerFunc {
 		invite := normalizeInviteCode(r.URL.Query().Get("invite"))
 		state := encodeState(invite)
 		secureCookie := httpx.SecureRequest(r, s.Settings)
+		cookiePath := s.oauthCookiePath(r, p, secureCookie)
 		http.SetCookie(w, &http.Cookie{
 			Name: oauthStateCookieName(p, secureCookie), Value: state,
-			Path: oauthStateCookiePath(p, secureCookie), HttpOnly: true,
+			Path: cookiePath, HttpOnly: true,
 			SameSite: http.SameSiteLaxMode, MaxAge: oauthStateMaxAge, Secure: secureCookie,
 		})
 		params := url.Values{
 			"client_id":     {s.Settings.Get(p.ClientIDKey)},
-			"redirect_uri":  {base + "/api/auth/" + p.Name + "/callback"},
+			"redirect_uri":  {oauthRedirectURI(s, r, p)},
 			"response_type": {"code"},
 			"scope":         {p.Scope},
 			"state":         {strings.SplitN(state, ":", 2)[0]},
@@ -194,7 +281,7 @@ func (s *Server) handleOAuthStart(name string) http.HandlerFunc {
 			verifier, challenge := newPKCE()
 			http.SetCookie(w, &http.Cookie{
 				Name: oauthVerifierCookieName(p, secureCookie), Value: verifier,
-				Path: oauthStateCookiePath(p, secureCookie), HttpOnly: true,
+				Path: cookiePath, HttpOnly: true,
 				SameSite: http.SameSiteLaxMode, MaxAge: oauthStateMaxAge, Secure: secureCookie,
 			})
 			params.Set("code_challenge", challenge)
@@ -219,7 +306,7 @@ func (s *Server) handleOAuthCallback(name string) http.HandlerFunc {
 		base := oauthBase(s, r)
 		secureCookie := httpx.SecureRequest(r, s.Settings)
 		stateName := oauthStateCookieName(p, secureCookie)
-		cookiePath := oauthStateCookiePath(p, secureCookie)
+		cookiePath := s.oauthCookiePath(r, p, secureCookie)
 		duplicate := cookieCount(r, stateName)
 		cookie, _ := r.Cookie(stateName)
 		verifier := ""
@@ -276,7 +363,7 @@ func (s *Server) handleOAuthCallback(name string) http.HandlerFunc {
 		}
 		ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
 		defer cancel()
-		accessToken, err := s.oauthAccessToken(ctx, p, base, code, verifier)
+		accessToken, err := s.oauthAccessToken(ctx, p, oauthRedirectURI(s, r, p), code, verifier)
 		if err != nil {
 			back(oauthErrorCode(err))
 			return
@@ -397,7 +484,7 @@ func (s *Server) oauthJSON(ctx context.Context, p oauthProvider, method, target 
 	return response.StatusCode, value, nil
 }
 
-func (s *Server) oauthAccessToken(ctx context.Context, p oauthProvider, base, code, verifier string) (string, error) {
+func (s *Server) oauthAccessToken(ctx context.Context, p oauthProvider, redirectURI, code, verifier string) (string, error) {
 	if !s.oauthEnabled(p) {
 		return "", &oauthError{code: "config"}
 	}
@@ -405,7 +492,7 @@ func (s *Server) oauthAccessToken(ctx context.Context, p oauthProvider, base, co
 		"client_id":     {s.Settings.Get(p.ClientIDKey)},
 		"client_secret": {s.Settings.Get(p.ClientSecretKey)},
 		"code":          {code},
-		"redirect_uri":  {base + "/api/auth/" + p.Name + "/callback"},
+		"redirect_uri":  {redirectURI},
 	}
 	for key, values := range p.TokenParams {
 		for _, value := range values {
@@ -555,7 +642,32 @@ func (s *Server) loginWithOAuth(ctx context.Context, provider string, profile *o
 			_ = s.DB.AcceptInvite(ctx, inviter, created.ID, inviteCode)
 		}
 	}
+	s.applyOAuthPortrait(ctx, provider, created, profile)
 	return created, nil
+}
+
+// applyOAuthPortrait stores the provider's portrait as the new account's
+// default avatar. It runs only when the account is created, so a portrait the
+// user picked later is never overwritten, and a failure never blocks the
+// login: the account simply keeps the brand avatar.
+func (s *Server) applyOAuthPortrait(ctx context.Context, provider string, user *store.User, profile *oauthProfile) {
+	if user == nil || profile == nil || profile.AvatarURL == "" {
+		return
+	}
+	avatar, err := providerAvatarValue(s, ctx, user.ID, provider, profile.AvatarURL)
+	if err != nil {
+		log.Printf("第三方头像保存失败（%s）：%v", provider, err)
+		return
+	}
+	if avatar == "" {
+		log.Printf("第三方头像保存失败（%s）：第三方没有提供头像。", provider)
+		return
+	}
+	if err := s.DB.SetUserAvatar(ctx, user.ID, avatar); err != nil {
+		log.Printf("第三方头像保存失败（%s）：%v", provider, err)
+		return
+	}
+	user.Avatar = &avatar
 }
 
 // oauthLoginHint explains which third-party provider owns a password-hash

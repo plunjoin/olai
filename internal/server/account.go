@@ -99,14 +99,13 @@ func (s *Server) googleLoginEnabled() bool {
 // console. A mismatch there is the single most common setup mistake and only
 // surfaces as an opaque redirect_uri_mismatch error page.
 func (s *Server) oauthCallbackURLs(r *http.Request) map[string]string {
-	base := oauthBase(s, r)
 	out := make(map[string]string, 2)
 	for _, name := range []string{"github", "google"} {
 		p, ok := oauthProviderByName(name)
 		if !ok {
 			continue
 		}
-		out[name] = base + "/api/auth/" + p.Name + "/callback"
+		out[name] = oauthRedirectURI(s, r, p)
 	}
 	return out
 }
