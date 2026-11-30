@@ -1,4 +1,4 @@
-import type { AudioEngineMode, ImageEngineMode, Message } from './types';
+import type { ImageEngineMode, Message } from './types';
 import { base64ToBytes, isRiffWav, parseAudioDataUri } from './audio';
 import type { VideoEngineMode } from './video';
 import { IMAGE_COUNTS } from './generation';
@@ -14,7 +14,12 @@ export function publicServiceError(message: string, status?: number): string {
     : message;
 }
 
-export async function request(path: string, init: RequestInit = {}) {
+/**
+ * Send a request to the server API. `keepServerMessage` keeps the server's own
+ * error text instead of the generic service wording, for endpoints whose
+ * failures have a meaning of their own (rate limits, validation).
+ */
+export async function request(path: string, init: RequestInit = {}, keepServerMessage = false) {
   const headers = new Headers(init.headers);
   headers.delete('Authorization');
   if (init.body) headers.set('Content-Type', 'application/json');
@@ -22,7 +27,7 @@ export async function request(path: string, init: RequestInit = {}) {
   if (!response.ok) {
     let message = t('请求失败（{status}）', { status: response.status });
     try { const body = await response.json(); message = body.error?.message || body.message || message; } catch { /* Keep HTTP error. */ }
-    const err = new Error(publicServiceError(message, response.status)) as Error & { status?: number };
+    const err = new Error(keepServerMessage ? message : publicServiceError(message, response.status)) as Error & { status?: number };
     err.status = response.status;
     throw err;
   }
@@ -305,10 +310,11 @@ export async function generateImage({ prompt, mode, size, aspectRatio = 'auto', 
   return request('generate/image', { method: 'POST', signal, body: JSON.stringify({ prompt, mode, size, aspectRatio, imageSize, reasoningEffort, n: count, ...(images?.length ? { referenceImages: images } : {}), ...context }) });
 }
 export interface GenerateAudioOptions {
-  prompt: string; mode?: AudioEngineMode; musicPath?: string; voice?: string; speed?: number;
-  responseFormat?: string; extra?: Record<string, unknown>; duration?: number; song?: import('./types').SongDraft;
+  prompt: string; voice?: string; speed?: number;
+  responseFormat?: string; duration?: number; song?: import('./types').SongDraft;
   signal?: AbortSignal; context?: Record<string, unknown>;
 }
+/** The music engine mode and the local voice/path extras are server settings; the browser only sends the request. */
 export function generateAudio({ prompt, duration, song, voice, speed, responseFormat, signal, context }: GenerateAudioOptions): Promise<Response> {
   return request('generate/music', { method: 'POST', signal, body: JSON.stringify({ prompt, duration, song, voice, speed, responseFormat, ...context }) });
 }

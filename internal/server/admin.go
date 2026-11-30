@@ -665,6 +665,10 @@ func (s *Server) attachModelOptions(ctx context.Context, response *settings.Publ
 		key := "AI_" + strings.ToUpper(string(model.Kind)) + "_MODEL"
 		options[key] = append(options[key], settings.Option{Value: model.UpstreamID, Label: label})
 	}
+	// The prompt optimizer is a text task, so it accepts the chat models.
+	if chat, ok := options["AI_CHAT_MODEL"]; ok {
+		options["AI_OPTIMIZE_MODEL"] = chat
+	}
 	for index := range response.Settings {
 		if list, ok := options[response.Settings[index].Key]; ok {
 			response.Settings[index].Options = list

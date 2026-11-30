@@ -37,6 +37,16 @@ func (m *Manager) ServerModel(kind string) string {
 	return ServerModels[kind]
 }
 
+// OptimizeModel returns the model used to rewrite user prompts. It falls back
+// to the default chat model so a deployment without a dedicated setting still
+// gets working prompt optimization.
+func (m *Manager) OptimizeModel() string {
+	if value := m.Settings.Get("AI_OPTIMIZE_MODEL"); value != "" {
+		return value
+	}
+	return m.ServerModel("chat")
+}
+
 func (m *Manager) Ready() bool {
 	return m.Settings.Get("AI_API_KEY") != "" && m.Settings.Get("AI_API_BASE_URL") != ""
 }

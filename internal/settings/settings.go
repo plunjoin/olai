@@ -77,6 +77,7 @@ var Defs = []Def{
 	{Key: "AI_IMAGE_MODEL", Group: "AI 服务", Label: "图片模型", Type: TypeText, Default: "", Max: intp(200), Help: AI_MODEL_HELP},
 	{Key: "AI_VIDEO_MODEL", Group: "AI 服务", Label: "视频模型", Type: TypeText, Default: "", Max: intp(200), Help: AI_MODEL_HELP},
 	{Key: "AI_MUSIC_MODEL", Group: "AI 服务", Label: "音乐模型", Type: TypeText, Default: "", Max: intp(200), Help: AI_MODEL_HELP},
+	{Key: "AI_OPTIMIZE_MODEL", Group: "AI 服务", Label: "提示词优化模型", Type: TypeText, Default: "", Max: intp(200), Help: AI_MODEL_HELP},
 	{Key: "AI_IMAGE_API_MODE", Group: "AI 服务", Label: "图片接口模式", Type: TypeEnum, Default: "auto", Choices: []string{"auto", "native", "upstream", "interactions"}},
 	{Key: "AI_AUDIO_API_MODE", Group: "AI 服务", Label: "音乐接口模式", Type: TypeEnum, Default: "auto", Choices: []string{"auto", "upstream"}},
 	{Key: "AI_SHORT_FILM", Group: "AI 服务", Label: "开放短片工坊", Type: TypeBool, Default: "false"},
@@ -89,6 +90,8 @@ var Defs = []Def{
 	{Key: "USER_DAILY_CHAT_LIMIT", Group: "额度与限流", Label: "登录用户每日对话条数", Type: TypeInt, Default: "100", Min: intp(0), Max: intp(1000000)},
 	{Key: "CHAT_RATE_LIMIT", Group: "额度与限流", Label: "每 IP 每分钟对话数", Type: TypeInt, Default: "30", Min: intp(0), Max: intp(100000), Help: "0 表示不限速。"},
 	{Key: "CHAT_CONCURRENT_LIMIT", Group: "额度与限流", Label: "每 IP 并发对话数", Type: TypeInt, Default: "20", Min: intp(0), Max: intp(10000), Help: "0 表示不限制。"},
+	{Key: "OPTIMIZE_MINUTE_LIMIT", Group: "额度与限流", Label: "每账号每分钟提示词优化次数", Type: TypeInt, Default: "10", Min: intp(0), Max: intp(100000), Help: "0 表示不限速。"},
+	{Key: "OPTIMIZE_DAILY_LIMIT", Group: "额度与限流", Label: "每账号每日提示词优化次数", Type: TypeInt, Default: "200", Min: intp(0), Max: intp(1000000), Help: "0 表示不限速。"},
 
 	// 积分与邀请
 	{Key: "POINT_SIGNUP_BONUS", Group: "积分与邀请", Label: "注册赠送积分", Type: TypeInt, Default: "100", Min: intp(0), Max: intp(10000000)},

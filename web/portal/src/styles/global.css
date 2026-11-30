@@ -1636,6 +1636,71 @@ nav[aria-label="工作室导航"] {
   color: var(--accent-lime);
 }
 
+/* The prompt optimizer: a small button in the composer plus a preview of the
+   rewritten text that the user accepts or discards. */
+.composer-optimize {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 28px;
+  padding: 3px 10px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 0.75rem;
+  white-space: nowrap;
+  transition: all var(--transition);
+}
+.composer-optimize:hover:not(:disabled) {
+  background: var(--bg-subtle);
+  color: var(--text-primary);
+}
+.composer-optimize:disabled {
+  opacity: 0.5;
+}
+.composer-optimize-result {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  margin-top: 0.5rem;
+  padding: 10px 12px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  background: var(--bg-subtle);
+}
+.composer-optimize-result.is-error {
+  border-color: var(--border-medium);
+}
+.composer-optimize-text {
+  flex: 1;
+  min-width: 0;
+}
+.composer-optimize-label {
+  display: block;
+  margin-bottom: 4px;
+  color: var(--text-muted);
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+.composer-optimize-text p {
+  margin: 0;
+  color: var(--text-primary);
+  font-size: 0.82rem;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.composer-optimize-text .composer-optimize-hint {
+  color: var(--text-muted);
+}
+.composer-optimize-actions {
+  display: flex;
+  flex: none;
+  gap: 6px;
+}
+
 .send-button {
   width: 34px;
   height: 34px;

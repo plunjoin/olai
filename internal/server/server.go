@@ -97,6 +97,7 @@ func (s *Server) routes() *http.ServeMux {
 	mux.HandleFunc("GET /api/app/update", s.handleAppUpdate)
 	mux.HandleFunc("GET /api/suggestions", s.handleSuggestions)
 	mux.HandleFunc("POST /api/title", s.handleTitle)
+	mux.HandleFunc("POST /api/prompt/optimize", s.handlePromptOptimize)
 	mux.HandleFunc("POST /api/chat/completions", s.handleProxy)
 	mux.HandleFunc("POST /api/generate/{kind}", s.handleProxy)
 	mux.HandleFunc("GET /api/videos/{id}", s.handleProxy)

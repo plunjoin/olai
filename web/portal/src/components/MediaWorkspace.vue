@@ -35,6 +35,24 @@
             </div>
             <textarea v-model="localPrompt" class="prompt-input" :aria-label="t('{mode}描述', { mode: name })" :placeholder="placeholder" maxlength="10000" rows="5" />
             <div class="prompt-counter">{{ localPrompt.length }} / 10000</div>
+            <button
+              type="button"
+              class="secondary-button optimize-button"
+              :disabled="optimizeLocked || !localPrompt.trim()"
+              @click="runOptimize"
+            >
+              <LoaderCircle v-if="optimizing" :size="15" class="spin" /><WandSparkles v-else :size="15" />
+              {{ optimizing ? t('正在优化…') : t('优化提示词') }}
+            </button>
+            <div v-if="optimizedPrompt" class="optimize-result">
+              <span class="optimize-result-label">{{ t('优化后的提示词') }}</span>
+              <p>{{ optimizedPrompt }}</p>
+              <div class="optimize-result-actions">
+                <button type="button" class="secondary-button small" @click="acceptOptimizedPrompt">{{ t('使用优化结果') }}</button>
+                <button type="button" class="secondary-button small" @click="discardOptimized">{{ t('放弃') }}</button>
+              </div>
+            </div>
+            <p v-if="optimizeError" class="error-text" role="alert">{{ optimizeError }}</p>
           </template>
 
           <template v-if="kind === 'music'">
@@ -235,7 +253,8 @@ import {
   account, activeAssets, alignMusicLyrics, aligningIds, composeForMusic, deleteAsset, downloadAsset, downloadCover, generate, kindBusy,
   modelCatalog, modelSelection, retryAsset, retryCover, status, toggleAssetVisibility, visibilityBusyIds,
 } from '../composables/studio';
-import { uid } from '../composables/ui';
+import { notify, uid } from '../composables/ui';
+import { usePromptOptimizer } from '../composables/promptOptimizer';
 
 interface ShowcaseItem {
   key: string;
@@ -346,6 +365,7 @@ const song = ref<SongDraft>(newSong());
 const generateCover = ref(false);
 const draftPrompt = ref(props.initialPrompt.trim());
 const organizing = ref(false);
+const { optimizing, optimizedPrompt, optimizeError, optimize, acceptOptimized, discardOptimized } = usePromptOptimizer();
 const error = ref('');
 const errorNotice = ref<HTMLElement | null>(null);
 const references = ref<{ file: File; url: string }[]>([]);
@@ -360,6 +380,8 @@ const styles = computed(() => props.kind === 'music'
     ? [t('自由创作'), t('摄影'), t('3D 艺术'), t('插画'), t('电影感')]
     : [t('自由创作'), t('电影感'), t('自然风光'), t('产品展示'), t('动画')]);
 const locked = computed(() => kindBusy(props.kind) || organizing.value);
+/** Rewriting must not race a running creation or an in-flight rewrite. */
+const optimizeLocked = computed(() => optimizing.value || locked.value);
 const useDraft = computed(() => mode.value === 'composer' && prompt.value.trim() === draftPrompt.value);
 const hasInput = computed(() => props.kind === 'music' && useDraft.value
   ? song.value.sections.some(section => section.direction.trim() || (!song.value.instrumental && section.lyrics.trim()))
@@ -495,6 +517,18 @@ function recordRequest(startedAt: number, text: string) {
 function enterComposer() {
   draftPrompt.value = prompt.value.trim();
   mode.value = 'composer';
+}
+/** The optimizer only rewrites; the user decides whether to keep the result. */
+async function runOptimize() {
+  const rewritten = await optimize(localPrompt.value, props.kind);
+  if (!rewritten) return;
+  notify(t('优化完成，可选择使用或放弃。'));
+}
+/** Put the rewritten prompt back into the composer. */
+function acceptOptimizedPrompt() {
+  const rewritten = acceptOptimized();
+  if (!rewritten) return;
+  localPrompt.value = rewritten;
 }
 function addSection() {
   song.value.sections.push({ id: uid(), type: 'verse', direction: '', lyrics: '' });

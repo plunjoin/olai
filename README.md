@@ -402,6 +402,7 @@ GET /api/app/update?platform=ios&version=1.2.3
 | `AI_API_KEY` | 可选 | 仅供服务端使用的上游 API Key，不接受浏览器覆盖 |
 | `AI_SYSTEM_PROMPT` | 留空使用服务端默认值 | 可选的服务端对话系统提示词；不下发到浏览器 |
 | `AI_CHAT_MODEL` | `gemini-3.5-flash` | 对话引擎在网关中的实际别名 |
+| `AI_OPTIMIZE_MODEL` | 留空回退到 `AI_CHAT_MODEL` | 提示词优化使用的模型；纯文本改写任务，可与对话模型共用 |
 | `AI_IMAGE_MODEL` | `gemini-3.1-flash-image` | 图片引擎在网关中的实际别名 |
 | `AI_IMAGE_API_MODE` | `auto` | 图片接口模式；web2api 通过 chat 接口返回 Markdown 图片 |
 | `AI_VIDEO_MODEL` | `gemini-omni-1.1-flash` | 视频引擎；omni 使用 /v1/chat/completions，veo 使用 /v1/videos |
@@ -801,6 +802,7 @@ Omni 与 Veo 两种路由共用视频生成额度。上游视频服务返回 HTM
 │   ├── admin-passwd/        # 创建/重置独立后台管理员账号
 │   └── migrate-legacy/      # 旧 Astro 数据迁移工具
 ├── internal/                # Go 服务：路由、认证、配额、媒体、管理接口
+│   ├── store/migrations/    # SQLite / PostgreSQL 初始化 SQL（sqlite/ 与 postgres/ 各一套同名文件）
 │   └── version/             # 构建版本注入与客户端版本比较
 ├── web/
 │   ├── embed.go             # 嵌入 portal/dist 与 admin/dist
@@ -814,7 +816,6 @@ Omni 与 Veo 两种路由共用视频生成额度。上游视频服务返回 HTM
 │       ├── src/main.ts
 │       └── dist/
 ├── public/                  # 品牌图、favicon 等原样静态资源
-├── migrations/              # SQLite / PostgreSQL 初始化 SQL
 ├── .github/workflows/       # CI、GHCR 发布与生产部署
 ├── scripts/
 │   └── deploy-docker.sh     # Compose 部署、备份与自动回滚

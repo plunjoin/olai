@@ -110,6 +110,20 @@
             <p v-if="kind === 'music' && hasImageAttachments" class="attachment-note">{{ t('音乐创作暂不支持图片附件，将仅按文字描述生成。') }}</p>
             <p v-if="kind === 'video' && status.videoMode !== 'task' && hasImageAttachments" class="attachment-note">{{ t('当前视频模型不支持参考图，将按文字描述生成。') }}</p>
             <p v-if="(kind === 'image' || (kind === 'video' && status.videoMode === 'task')) && hasImageAttachments" class="attachment-note is-ready">{{ t('图片会随请求提交，参考效果取决于当前模型。') }}</p>
+            <div v-if="optimizedPrompt || optimizeError" class="composer-optimize-result" :class="{ 'is-error': !optimizedPrompt }">
+              <div class="composer-optimize-text">
+                <span class="composer-optimize-label">{{ optimizedPrompt ? t('优化后的提示词') : t('优化失败，请重试。') }}</span>
+                <p v-if="optimizedPrompt">{{ optimizedPrompt }}</p>
+                <p v-else class="composer-optimize-hint">{{ optimizeError }}</p>
+              </div>
+              <div class="composer-optimize-actions">
+                <template v-if="optimizedPrompt">
+                  <button type="button" class="secondary-button small" @click="acceptOptimizedPrompt">{{ t('使用优化结果') }}</button>
+                  <button type="button" class="secondary-button small" @click="discardOptimized">{{ t('放弃') }}</button>
+                </template>
+                <button v-else type="button" class="secondary-button small" @click="discardOptimized">{{ t('关闭') }}</button>
+              </div>
+            </div>
             <textarea
               ref="composerRef"
               v-model="input"
@@ -124,6 +138,17 @@
             <div class="composer-bottom">
               <div class="composer-tools">
                 <button type="button" class="creation-plus composer-attach" :aria-label="t('添加附件')" :title="kind ? t('添加附件（图片 / TXT / MD）') : t('添加附件（TXT / MD）')" :disabled="attachmentLocked || attachments.length >= MAX_ATTACHMENTS" @click="fileInput?.click()"><Plus :size="20" /></button>
+                <button
+                  type="button"
+                  class="composer-optimize"
+                  :aria-label="t('优化提示词')"
+                  :title="t('优化提示词')"
+                  :disabled="optimizeLocked || !input.trim()"
+                  @click="runOptimize"
+                >
+                  <LoaderCircle v-if="optimizing" :size="14" class="spin" /><WandSparkles v-else :size="14" />
+                  <span>{{ optimizing ? t('正在优化…') : t('优化提示词') }}</span>
+                </button>
                 <Select v-if="!kind && models.length" v-model="selectedModel" class-name="model-select" :aria-label="t('切换对话模型')" :options="[{ value: '', label: t('默认模型') }, ...models.map(model => ({ value: model.id, label: model.name }))]" />
               </div>
               <button v-if="kind" type="button" class="primary-button composer-generate" :aria-label="revisionLabel || t('生成{mode}', { mode: modeName })" :disabled="mediaLocked || !mediaState.hasInput" @click="send">
@@ -167,7 +192,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { ArrowUp, Check, Copy, Download, FileText, Image as ImageIcon, LoaderCircle, Music2, PanelRightClose, Plus, RefreshCw, SlidersHorizontal, Sparkles, Square, SquarePen, Video, X } from 'lucide-vue-next';
+import { ArrowUp, Check, Copy, Download, FileText, Image as ImageIcon, LoaderCircle, Music2, PanelRightClose, Plus, RefreshCw, SlidersHorizontal, Sparkles, Square, SquarePen, Video, WandSparkles, X } from 'lucide-vue-next';
 import AccountAvatar from './AccountAvatar.vue';
 import BrandLogo from './BrandLogo.vue';
 import Companion from './Companion.vue';
@@ -181,6 +206,7 @@ import { t } from '../lib/i18n';
 import { loadSuggestions, type PromptSuggestion } from '../lib/suggestions';
 import type { Asset, MediaKind } from '../lib/types';
 import { downloadBlob, notify, uid } from '../composables/ui';
+import { usePromptOptimizer } from '../composables/promptOptimizer';
 import { account, activeConversation, assets, chatBusy, kindBusy, modelCatalog, modelSelection, sendMessage, startCreation, status, stopChat } from '../composables/studio';
 
 interface MediaComposerState { locked: boolean; hasInput: boolean; composingSong: boolean }
@@ -233,6 +259,7 @@ const narrow = ref(false);
 const mediaController = ref<InstanceType<typeof MediaWorkspace> | null>(null);
 const mediaState = ref<MediaComposerState>({ locked: false, hasInput: false, composingSong: false });
 const sending = ref(false);
+const { optimizing, optimizedPrompt, optimizeError, optimize, acceptOptimized, discardOptimized } = usePromptOptimizer();
 const parameterRequest = ref<{ token: string; options: Record<string, string | number> } | null>(null);
 const editRequest = ref<Asset | null>(null);
 let follow = true;
@@ -241,6 +268,8 @@ const hasImageAttachments = computed(() => attachments.value.some(item => item.k
 const canSend = computed(() => !hasImageAttachments.value && Boolean(input.value.trim() || attachments.value.some(item => item.kind === 'text')));
 const mediaLocked = computed(() => Boolean(props.kind) && (kindBusy(props.kind as MediaKind) || mediaState.value.locked || sending.value));
 const attachmentLocked = computed(() => mediaLocked.value || chatBusy.value);
+/** Rewriting must not race a running creation or an in-flight rewrite. */
+const optimizeLocked = computed(() => optimizing.value || mediaLocked.value || chatBusy.value);
 const visibleSent = computed<SentRequest[]>(() => {
   const kind = props.kind;
   if (!kind) return [];
@@ -410,6 +439,20 @@ function useSuggestion(prompt: string) {
 }
 function usePromptSuggestion(prompt: string) {
   input.value = prompt;
+  void nextTick(() => { composerRef.value?.focus(); adjustHeight(); });
+}
+/** The optimizer only rewrites; the user decides whether to keep the result. */
+async function runOptimize() {
+  const kind = props.kind || 'chat';
+  const rewritten = await optimize(input.value, kind);
+  if (!rewritten) return;
+  notify(t('优化完成，可选择使用或放弃。'));
+}
+/** Put the rewritten prompt back into the composer. */
+function acceptOptimizedPrompt() {
+  const rewritten = acceptOptimized();
+  if (!rewritten) return;
+  input.value = rewritten;
   void nextTick(() => { composerRef.value?.focus(); adjustHeight(); });
 }
 function onKeydown(event: KeyboardEvent) {
