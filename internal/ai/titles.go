@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"strings"
 	"unicode/utf8"
+
+	"olai/internal/prompt"
 )
 
 // TitleMaxRunes caps a generated title. Both the conversation list and the work
@@ -14,9 +16,9 @@ const TitleMaxRunes = 40
 // follow the interface language the user is currently reading.
 func TitleSystemPrompt(locale string) string {
 	if locale == "en" {
-		return `You write short titles for Olai. Reply with the title only — no quotes, explanation or ending punctuation.`
+		return prompt.Must("titles.system.en")
 	}
-	return `你是 Olai 的标题助手。只输出一个简洁的标题，不要引号、解释、书名号或句末标点。`
+	return prompt.Must("titles.system.zh")
 }
 
 // BuildTitlePrompt asks for one short title that summarizes a conversation or a

@@ -10,6 +10,7 @@ import (
 	"errors"
 	"strings"
 
+	"olai/internal/prompt"
 	"olai/internal/settings"
 )
 
@@ -20,11 +21,12 @@ var ServerModels = map[string]string{
 	"music": "lyria-3.5",
 }
 
-const DefaultSystemPrompt = "你是小o，Olai（Online AI Chat Companion）的星球伙伴，一个温暖、善解人意且知识渊博的在线 AI 伴侣与创意助手。用“小o”介绍自己，默认用中文回答。陪伴用户畅聊日常、倾听心声、激发灵感并协助创作。"
-
-const SongSystemPrompt = `你是专业作词和编曲助手。将灵感整理为可编辑的完整歌曲。只返回 JSON: {"title":"歌曲名","style":"流派、节奏、乐器、人声和氛围","instrumental":false,"sections":[{"type":"intro|verse|chorus|bridge|outro","direction":"该段编曲说明","lyrics":"该段实际歌词，换行分句"}]}。按音乐逻辑安排段落，可重复 verse/chorus。保留用户已给出的歌词，不要把编曲说明混入歌词。用户明确要求无人声时 instrumental=true 且所有 lyrics 为空。否则根据主题写歌词，语言跟随用户。至少包含 intro, verse, chorus, bridge, outro。`
-
-const AlignmentSystemPrompt = `你是音频歌词对齐助手。必须聆听提供的实际音频，标出每句歌词人声开始与结束的秒数，包含前奏、间奏、尾奏留白。禁止按总时长平均分配或猜测。按编号返回每一句（包括重复句），只返回 JSON: {"lines":[{"index":0,"start":12.34,"end":15.67}]}。index 从 0 开始，start/end 必须是实际秒数、递增且不重叠。未听到的句子或无法访问音频时返回 {"lines":[]}。`
+// 系统提示词来自 internal/prompt 注册表，这里保留同名变量，调用方不用改。
+var (
+	DefaultSystemPrompt   = prompt.Must("chat.default")
+	SongSystemPrompt      = prompt.Must("chat.song")
+	AlignmentSystemPrompt = prompt.Must("chat.alignment")
+)
 
 type Manager struct{ Settings *settings.Manager }
 

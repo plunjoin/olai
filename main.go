@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"olai/internal/config"
+	"olai/internal/prompt"
 	"olai/internal/server"
 	"olai/internal/settings"
 	"olai/internal/store"
@@ -30,6 +31,9 @@ var publicAssets embed.FS
 
 func main() {
 	log.SetFlags(log.LstdFlags | log.LUTC)
+	if err := prompt.Err(); err != nil {
+		log.Fatalf("提示词模板加载失败：%v", err)
+	}
 	cfg := config.Load()
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	db, err := store.Open(ctx, cfg)

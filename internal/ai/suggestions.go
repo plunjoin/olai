@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"strings"
 	"unicode/utf8"
+
+	"olai/internal/prompt"
 )
 
 // Suggestion 是对话首页空白状态里的一张灵感卡片。
@@ -20,7 +22,8 @@ const (
 	suggestionPromptMax = 200
 )
 
-const SuggestionSystemPrompt = `你是小o，Olai 的在线 AI 伴侣，负责为对话首页挑选今日灵感卡片。用户会看到四张卡片：标题佐以一句可直接发送的第一人称消息。只输出 JSON，不要输出解释、表情或任何其他内容。`
+// SuggestionSystemPrompt 是灵感卡片生成器的系统提示词，文本在提示词注册表里。
+var SuggestionSystemPrompt = prompt.Must("suggestions.system")
 
 // BuildSuggestionPrompt 要求模型为指定日期与语言生成四张互不相同、与昨日不重复的卡片。
 // previous 是上一次生成的标题，用来提醒模型换主题换措辞。
