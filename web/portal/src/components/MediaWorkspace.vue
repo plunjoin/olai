@@ -80,6 +80,12 @@
               <label v-if="ratio === 'custom'" class="field-label">{{ t('自定义比例') }}<input v-model="customRatio" :aria-label="t('自定义图片比例')" :placeholder="t('例如 2.35:1')" /></label>
               <p class="field-hint">{{ t('自动模式会根据你的描述决定画面构图。') }}</p>
             </template>
+            <template v-if="kind === 'image'">
+              <label class="field-label">{{ t('生成数量') }}</label>
+              <div class="count-options" role="radiogroup" :aria-label="t('生成数量')">
+                <button v-for="item in IMAGE_COUNTS" :key="item" type="button" role="radio" :aria-checked="imageCount === item" :class="{ selected: imageCount === item }" @click="imageCount = item">x{{ item }}</button>
+              </div>
+            </template>
             <div class="settings-grid">
               <label v-if="kind === 'video'" class="field-label video-duration">
                 <span class="video-duration-heading">{{ t('视频时长') }}<output>{{ t('{n} 秒', { n: duration }) }}</output></span>
@@ -219,7 +225,7 @@ import CreationParameters from './ui/CreationParameters.vue';
 import Select from './ui/Select.vue';
 import { modelPriceLabel } from '../lib/modelPrices';
 import type { Asset, MediaKind, SongDraft } from '../lib/types';
-import { IMAGE_RATIOS, normalizeRatio } from '../lib/generation';
+import { IMAGE_COUNTS, IMAGE_RATIOS, normalizeRatio } from '../lib/generation';
 import { getGallery } from '../lib/gallery';
 import { galleryTitle } from '../lib/galleryDetail';
 import { newSong, SECTION_LABELS, SECTION_TYPES } from '../lib/music';
@@ -331,6 +337,7 @@ watch(qualityOptions, options => {
   quality.value = (options.find(option => option.value === preferred) ?? options[0]).value;
 }, { immediate: true });
 const thinking = ref(props.kind === 'video' ? 'high' : 'medium');
+const imageCount = ref(1);
 const duration = ref(4);
 const minimumDuration = computed(() => status.value.videoMode === 'task' ? 4 : 3);
 const maximumDuration = computed(() => status.value.videoMode === 'task' ? 8 : 10);
@@ -367,7 +374,9 @@ const parametersSummary = computed(() => props.kind === 'music'
   : t('{ratio} · {quality}{duration}', {
       ratio: ratio.value === 'auto' ? t('自动比例') : ratio.value === 'custom' ? customRatio.value || t('自定义比例') : ratio.value,
       quality: tierLabel(quality.value),
-      duration: props.kind === 'video' ? ` · ${t('{n} 秒', { n: duration.value })}` : '',
+      duration: props.kind === 'image'
+        ? ` · ${t('生成 {n} 张', { n: imageCount.value })}`
+        : props.kind === 'video' ? ` · ${t('{n} 秒', { n: duration.value })}` : '',
     }));
 
 const presets = computed<ShowcaseItem[]>(() => props.kind === 'image'
@@ -425,6 +434,7 @@ watch(() => props.parameterRequest?.token, () => {
       duration.value = Math.min(maximumDuration.value, Math.max(minimumDuration.value, Math.round(options.duration)));
     }
     if (typeof options.reasoning_effort === 'string' && ['minimal', 'medium', 'high'].includes(options.reasoning_effort)) thinking.value = options.reasoning_effort;
+    if (props.kind === 'image' && typeof options.n === 'number' && IMAGE_COUNTS.includes(options.n)) imageCount.value = options.n;
   }
   emit('consumedDraft');
 }, { immediate: true });
@@ -556,7 +566,7 @@ async function create(context?: CreationContext): Promise<boolean> {
       const aspect_ratio = normalizeRatio(ratio.value === 'custom' ? customRatio.value : ratio.value);
       const modelId = modelSelection.value[props.kind];
       const options: Record<string, string | number> = props.kind === 'image'
-        ? { aspect_ratio, image_size: quality.value, reasoning_effort: thinking.value, n: 1 }
+        ? { aspect_ratio, image_size: quality.value, reasoning_effort: thinking.value, n: imageCount.value }
         : { aspect_ratio, seconds: duration.value, resolution: quality.value, reasoning_effort: thinking.value };
       if (modelId) options.modelId = modelId;
       let images: Blob[] = props.kind === 'video' && status.value.videoMode !== 'task' ? [] : referenceImages.value;

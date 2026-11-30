@@ -1,10 +1,16 @@
 <template>
   <article class="asset-card" :class="{ 'audio-asset': asset.kind === 'music', 'is-playing': playing }">
     <div class="asset-preview" :class="asset.kind">
-      <div v-if="asset.status === 'pending'" class="asset-placeholder">
-        <ThinkingOrb :size="34" :label="t('小o 正在创作')" />
-        <strong>{{ asset.kind === 'video' ? t('视频正在生成') : t('正在构建你的灵感') }}</strong>
-        <span>{{ t('作品完成后会自动出现在这里') }}</span>
+      <div v-if="asset.status === 'pending'" class="asset-placeholder" :class="{ 'is-shimmer': asset.kind === 'image' }">
+        <template v-if="asset.kind === 'image'">
+          <ImageStudio variant="shimmer" theme="light" :corner="16" width="100%" height="100%" :aria-label="t('正在生成图片')" />
+          <span class="asset-shimmer-caption">{{ t('正在构建你的灵感') }}</span>
+        </template>
+        <template v-else>
+          <ThinkingOrb :size="34" :label="t('小o 正在创作')" />
+          <strong>{{ asset.kind === 'video' ? t('视频正在生成') : t('正在构建你的灵感') }}</strong>
+          <span>{{ t('作品完成后会自动出现在这里') }}</span>
+        </template>
       </div>
       <div v-else-if="asset.status === 'failed'" class="asset-placeholder failed">
         <CircleAlert :size="25" />
@@ -123,6 +129,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { CircleAlert, Disc3, Download, FileText, Globe, Image as ImageIcon, LoaderCircle, Lock, Music2, Pause, Pencil, PenLine, Play, RefreshCw, Tag, Trash2, Video, WandSparkles } from 'lucide-vue-next';
+import { ImageStudio } from 'familiar-vue/image';
 import ThinkingOrb from './ThinkingOrb.vue';
 import type { Asset } from '../lib/types';
 import { publicServiceError } from '../lib/api';

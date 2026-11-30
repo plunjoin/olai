@@ -106,6 +106,8 @@ const dict: Record<string, string> = {
   '时间未知': 'Date unknown',
   '模型': 'Model',
   '画面比例': 'Aspect ratio',
+  '生成数量': 'Images',
+  '{n} 张': '{n}',
   '目标分辨率': 'Target resolution',
   '实际尺寸': 'Actual size',
   '{size} 像素': '{size} px',

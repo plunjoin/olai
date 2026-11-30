@@ -37,6 +37,7 @@ const dict: Record<string, string> = {
 
   // Server: generation & records
   '请提供有效的创作内容和参数。': 'Provide valid creative content and parameters.',
+  '一次最多生成 4 张图片。': 'You can generate up to 4 images at once.',
   '此创作功能尚未开放。': 'This creation feature is not available yet.',
   '媒体编码无效或超过大小限制。': 'Invalid media encoding, or the size limit was exceeded.',
   '浏览器临时媒体需要从原设备重新同步。': 'Browser-temporary media must be re-synced from the original device.',

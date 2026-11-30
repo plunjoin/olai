@@ -519,6 +519,9 @@ input::placeholder, textarea::placeholder { color: #8b96ad; }
 .style-options button.selected, .aspect-options button.selected { border-color: #b7c4ef; color: #697bd1; background: #f0f4ff; box-shadow: inset 0 0 0 .4px #b7c4ef; }
 .aspect-options { gap: 6px; }
 .aspect-options button { font-size: 11px; min-height: 34px; border-color: var(--border-subtle); background: white; color: #75839b; border-radius: 7px; font-weight: 400; }
+.count-options { display: flex; gap: 4px; margin: 0 0 4px; padding: 3px; border-radius: 10px; background: #f1f4fa; }
+.count-options button { flex: 1; min-height: 34px; border-radius: 8px; font-size: 12px; font-weight: 600; color: #8b97ad; font-variant-numeric: tabular-nums; }
+.count-options button.selected { background: white; color: #3d4f72; box-shadow: 0 1px 3px #263a630f; }
 .form-divider { margin: 22px 0 17px; background: var(--border-subtle); }
 .settings-grid { gap: 11px; }
 .field-hint { color: #9ba7bd; font-size: 10px; line-height: 1.7; }
@@ -633,6 +636,7 @@ input[type="range"] { accent-color: #6379db; }
 .parameters-sidebar-backdrop { display: none; }
 .parameters-scroll .field-label { font-size: 11px; }
 .parameters-scroll .style-options button, .parameters-scroll .aspect-options button { font-size: 10px; }
+.parameters-scroll .count-options button { font-size: 11px; min-height: 32px; }
 .parameters-scroll .generation-note { text-align: left; margin: 15px 0 0; }
 .parameters-scroll .music-mode-tabs { margin-top: 16px; }
 .creation-fields > .checkbox-label { display: flex; width: fit-content; }

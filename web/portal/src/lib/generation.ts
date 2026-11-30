@@ -1,6 +1,8 @@
 import { t } from './i18n';
 
 export const IMAGE_RATIOS = ['auto', '1:1', '16:9', '9:16', '4:3', '3:4', '3:2', '2:3', '4:5', '5:4', '21:9'];
+/** How many images one request may ask for. One is the default. */
+export const IMAGE_COUNTS = [1, 2, 3, 4];
 export function normalizeRatio(value: string): string {
   if (value === 'auto') return value;
   const match = value.trim().match(/^(\d{1,4}(?:\.\d{1,2})?)\s*[:：/]\s*(\d{1,4}(?:\.\d{1,2})?)$/);

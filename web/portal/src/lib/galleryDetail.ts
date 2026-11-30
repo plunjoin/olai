@@ -86,6 +86,8 @@ export function galleryParameters(asset: Asset): GalleryParameter[] {
   if (ratio) output.push({ label: t('画面比例'), value: ratio });
 
   if (asset.kind === 'image') {
+    const count = asset.options.n;
+    if (typeof count === 'number' && count > 1) output.push({ label: t('生成数量'), value: t('{n} 张', { n: count }) });
     const target = asset.options.image_size;
     if (typeof target === 'string' && target) output.push({ label: t('目标分辨率'), value: target });
     const actual = pixelSize(asset);
@@ -129,6 +131,7 @@ export function galleryReuseOptions(asset: Asset): Record<string, string | numbe
     if (w > 0 && h > 0 && w <= 64 && h <= 64) output.aspect_ratio = `${w}:${h}`;
   }
   if (['1K', '2K', '4K'].includes(String(asset.options.image_size))) output.image_size = String(asset.options.image_size);
+  if (typeof asset.options.n === 'number' && asset.options.n >= 1 && asset.options.n <= 4) output.n = asset.options.n;
   if (asset.kind === 'video' && typeof asset.options.duration === 'number' && asset.options.duration > 0) {
     output.duration = asset.options.duration;
   }

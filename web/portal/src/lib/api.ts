@@ -1,6 +1,7 @@
 import type { AudioEngineMode, ImageEngineMode, Message } from './types';
 import { base64ToBytes, isRiffWav, parseAudioDataUri } from './audio';
 import type { VideoEngineMode } from './video';
+import { IMAGE_COUNTS } from './generation';
 import { registerStoredBlob } from './mediaStorage';
 import { t } from './i18n';
 
@@ -298,9 +299,10 @@ async function imageDataURL(blob: Blob): Promise<string> {
   const mime = blob.type.startsWith('image/') ? blob.type : 'image/png';
   return `data:${mime};base64,${btoa(binary)}`;
 }
-export async function generateImage({ prompt, mode, size, aspectRatio = 'auto', imageSize = '1K', reasoningEffort = 'medium', signal, referenceImages, context }: GenerateImageOptions): Promise<Response> {
+export async function generateImage({ prompt, mode, size, aspectRatio = 'auto', imageSize = '1K', reasoningEffort = 'medium', n = 1, signal, referenceImages, context }: GenerateImageOptions): Promise<Response> {
   const images = referenceImages?.length ? await Promise.all(referenceImages.map(imageDataURL)) : undefined;
-  return request('generate/image', { method: 'POST', signal, body: JSON.stringify({ prompt, mode, size, aspectRatio, imageSize, reasoningEffort, ...(images?.length ? { referenceImages: images } : {}), ...context }) });
+  const count = IMAGE_COUNTS.includes(n) ? n : 1;
+  return request('generate/image', { method: 'POST', signal, body: JSON.stringify({ prompt, mode, size, aspectRatio, imageSize, reasoningEffort, n: count, ...(images?.length ? { referenceImages: images } : {}), ...context }) });
 }
 export interface GenerateAudioOptions {
   prompt: string; mode?: AudioEngineMode; musicPath?: string; voice?: string; speed?: number;
