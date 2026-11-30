@@ -501,19 +501,14 @@ export async function generate(kind: MediaKind, prompt: string, options: Record<
         context: modelContext,
       });
     } else {
-      let extra = {};
-      try { extra = JSON.parse(settings.value.musicExtra || '{}'); } catch { /* ignore malformed local extras */ }
       response = await generateAudio({
         prompt,
-        mode: settings.value.audioEngineMode || 'auto',
-        musicPath: settings.value.musicPath || 'speech',
         duration: options.duration !== undefined ? Number(options.duration) : undefined,
         song: asset.song,
         voice: typeof options.voice === 'string' ? options.voice : 'alloy',
         speed: typeof options.speed === 'number' ? options.speed : 1.0,
         responseFormat: typeof options.response_format === 'string' ? options.response_format : 'mp3',
         context: modelContext,
-        extra,
       });
     }
     let resolutionWarning: string | undefined;

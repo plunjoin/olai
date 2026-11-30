@@ -389,19 +389,9 @@ async function deleteRecord(store: 'conversations' | 'assets' | 'workflows', id:
 }
 function safeSettings(value: unknown): Settings {
   const source = value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};
-  let musicExtra = DEFAULT_SETTINGS.musicExtra;
-  if (typeof source.musicExtra === 'string') {
-    try {
-      const extra = JSON.parse(source.musicExtra);
-      if (extra && typeof extra === 'object' && !Array.isArray(extra)) musicExtra = JSON.stringify(scrubRecordPrivacy(extra));
-    } catch { /* Malformed legacy extras are not client configuration. */ }
-  }
   return {
     temperature: typeof source.temperature === 'number' && Number.isFinite(source.temperature) && source.temperature >= 0 && source.temperature <= 2 ? source.temperature : DEFAULT_SETTINGS.temperature,
-    musicPath: typeof source.musicPath === 'string' && source.musicPath ? source.musicPath : DEFAULT_SETTINGS.musicPath,
-    musicExtra,
     imageEngineMode: ['auto', 'native', 'upstream', 'interactions'].includes(source.imageEngineMode as string) ? source.imageEngineMode as Settings['imageEngineMode'] : DEFAULT_SETTINGS.imageEngineMode,
-    audioEngineMode: ['auto', 'native', 'upstream'].includes(source.audioEngineMode as string) ? source.audioEngineMode as Settings['audioEngineMode'] : DEFAULT_SETTINGS.audioEngineMode,
   };
 }
 function purgeLegacySettings() {

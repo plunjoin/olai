@@ -88,16 +88,12 @@ export interface PublicModel {
   tiers?: string[];
 }
 export type ImageEngineMode = 'auto' | 'native' | 'upstream' | 'interactions';
-export type AudioEngineMode = 'auto' | 'native' | 'upstream';
 export interface Settings {
-  temperature: number; musicPath: string; musicExtra: string;
+  temperature: number;
   imageEngineMode: ImageEngineMode;
-  audioEngineMode: AudioEngineMode;
 }
 export const DEFAULT_SETTINGS: Settings = {
   temperature: 0.7,
-  musicPath: 'speech', musicExtra: '{}',
   imageEngineMode: 'auto',
-  audioEngineMode: 'auto',
 };
 
