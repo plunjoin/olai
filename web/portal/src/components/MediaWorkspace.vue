@@ -12,131 +12,50 @@
     <div class="generation-layout">
       <CreationParameters :embedded="embedded" :host="panelHost" :summary="parametersSummary">
         <fieldset class="creation-fields" :disabled="locked">
-          <template v-if="models.length">
-            <label class="field-label">
-              {{ t('生成模型') }}
-              <Select v-model="selectedModel" :aria-label="t('选择生成模型')" :options="[{ value: '', label: t('默认模型') }, ...models.map(model => ({ value: model.id, label: model.name }))]" />
-            </label>
-            <p v-if="selectedModelModel" class="field-hint">{{ modelPriceLabel(selectedModelModel) }}</p>
-          </template>
-
-          <template v-if="kind === 'music'">
-            <div class="music-mode-tabs" role="tablist" :aria-label="t('音乐创作模式')">
-              <button type="button" role="tab" :aria-selected="mode === 'inspiration'" :class="{ selected: mode === 'inspiration' }" @click="mode = 'inspiration'"><Sparkles :size="16" />{{ t('灵感模式') }}</button>
-              <button type="button" role="tab" :aria-selected="mode === 'composer'" :class="{ selected: mode === 'composer' }" @click="enterComposer"><WandSparkles :size="16" />Composer</button>
-            </div>
-            <p class="field-hint mode-description">{{ mode === 'inspiration' ? t('写下故事、心情或几句歌词，自动整理为完整歌曲段落。') : useDraft ? t('编辑下方段落后直接生成；更换输入框中的灵感会重新整理歌曲。') : t('灵感已修改，下次生成会按新描述重新整理歌曲。') }}</p>
-          </template>
-
-          <template v-if="!embedded && (kind !== 'music' || mode === 'inspiration')">
-            <div class="panel-title">
-              <span><WandSparkles :size="17" />{{ t('描述你的灵感') }}</span>
-              <span class="tiny-label">YOUR IDEA</span>
-            </div>
-            <textarea v-model="localPrompt" class="prompt-input" :aria-label="t('{mode}描述', { mode: name })" :placeholder="placeholder" maxlength="10000" rows="5" />
-            <div class="prompt-counter">{{ localPrompt.length }} / 10000</div>
-            <button
-              type="button"
-              class="secondary-button optimize-button"
-              :disabled="optimizeLocked || !localPrompt.trim()"
-              @click="runOptimize"
-            >
-              <LoaderCircle v-if="optimizing" :size="15" class="spin" /><WandSparkles v-else :size="15" />
-              {{ optimizing ? t('正在优化…') : t('优化提示词') }}
-            </button>
-            <div v-if="optimizedPrompt" class="optimize-result">
-              <span class="optimize-result-label">{{ t('优化后的提示词') }}</span>
-              <p>{{ optimizedPrompt }}</p>
-              <div class="optimize-result-actions">
-                <button type="button" class="secondary-button small" @click="acceptOptimizedPrompt">{{ t('使用优化结果') }}</button>
-                <button type="button" class="secondary-button small" @click="discardOptimized">{{ t('放弃') }}</button>
-              </div>
-            </div>
-            <p v-if="optimizeError" class="error-text" role="alert">{{ optimizeError }}</p>
-          </template>
-
-          <template v-if="kind === 'music'">
-            <label class="checkbox-label"><input v-model="song.instrumental" type="checkbox" />{{ t('纯音乐 · 无人声') }}</label>
-            <label class="checkbox-label"><input v-model="generateCover" type="checkbox" />{{ t('生成封面') }}</label>
-            <p class="field-hint">{{ t('根据歌曲主题与风格绘制封面，和音乐一起保存。') }}</p>
-
-            <div v-if="mode === 'composer'" class="song-composer">
-              <label class="field-label">{{ t('歌曲名称') }}<input v-model="song.title" maxlength="100" :placeholder="t('给这首歌起个名字')" /></label>
-              <label class="field-label">{{ t('整体音乐方向') }}<textarea v-model="song.style" rows="2" maxlength="2000" :placeholder="t('节奏、乐器、情绪、人声…')" /></label>
-              <div class="section-sequence" :aria-label="t('歌曲段落顺序')">
-                <span v-for="(section, index) in song.sections" :key="section.id">{{ index + 1 }}. {{ section.type }}</span>
-              </div>
-              <div v-for="(section, index) in song.sections" :key="section.id" class="song-section" :class="`section-${section.type}`">
-                <div class="song-section-header">
-                  <span class="section-number">{{ String(index + 1).padStart(2, '0') }}</span>
-                  <Select v-model="section.type" class-name="song-section-select" :aria-label="t('第 {n} 段类型', { n: index + 1 })" :options="SECTION_TYPES.map(type => ({ value: type, label: `${type} · ${SECTION_LABELS[type]}` }))" />
-                  <div class="section-actions">
-                    <button type="button" class="icon-button" :aria-label="t('上移第 {n} 段', { n: index + 1 })" :disabled="locked || index === 0" @click="moveSection(index, -1)"><ArrowUp :size="14" /></button>
-                    <button type="button" class="icon-button" :aria-label="t('下移第 {n} 段', { n: index + 1 })" :disabled="locked || index === song.sections.length - 1" @click="moveSection(index, 1)"><ArrowDown :size="14" /></button>
-                    <button type="button" class="icon-button" :aria-label="t('删除第 {n} 段', { n: index + 1 })" :disabled="locked || song.sections.length === 1" @click="song.sections.splice(index, 1)"><Trash2 :size="14" /></button>
-                  </div>
-                </div>
-                <input v-model="section.direction" :aria-label="t('第 {n} 段编曲', { n: index + 1 })" :placeholder="t('编曲方向，如：钢琴渐入，节奏逐渐加强')" maxlength="2000" />
-                <textarea v-if="!song.instrumental" v-model="section.lyrics" :aria-label="t('第 {n} 段歌词', { n: index + 1 })" rows="3" :placeholder="t('写下这一段的歌词…')" maxlength="6000" />
-              </div>
-              <button type="button" class="secondary-button add-section" :disabled="locked || song.sections.length >= 30" @click="addSection"><Plus :size="16" />{{ t('添加段落') }}</button>
-            </div>
-          </template>
-
-          <label class="field-label">{{ t('创作风格') }}</label>
-          <div class="style-options">
-            <button v-for="(styleOption, index) in styles" :key="styleOption" type="button" :class="{ selected: style === (index ? styleOption : '') }" @click="style = index ? styleOption : ''">{{ styleOption }}</button>
-          </div>
-
-          <template v-if="kind !== 'music'">
-            <div class="form-divider" />
-            <template v-if="kind === 'image'">
-              <label class="field-label">{{ t('画面比例') }}</label>
-              <div class="aspect-options">
-                <button v-for="item in [...IMAGE_RATIOS, 'custom']" :key="item" type="button" :class="{ selected: ratio === item }" @click="ratio = item">{{ item === 'auto' ? t('Auto · 自动') : item === 'custom' ? t('自定义') : item }}</button>
-              </div>
-              <label v-if="ratio === 'custom'" class="field-label">{{ t('自定义比例') }}<input v-model="customRatio" :aria-label="t('自定义图片比例')" :placeholder="t('例如 2.35:1')" /></label>
-              <p class="field-hint">{{ t('自动模式会根据你的描述决定画面构图。') }}</p>
-            </template>
-            <template v-if="kind === 'image'">
-              <label class="field-label">{{ t('生成数量') }}</label>
-              <div class="count-options" role="radiogroup" :aria-label="t('生成数量')">
-                <button v-for="item in IMAGE_COUNTS" :key="item" type="button" role="radio" :aria-checked="imageCount === item" :class="{ selected: imageCount === item }" @click="imageCount = item">x{{ item }}</button>
-              </div>
-            </template>
-            <div class="settings-grid">
-              <label v-if="kind === 'video'" class="field-label video-duration">
-                <span class="video-duration-heading">{{ t('视频时长') }}<output>{{ t('{n} 秒', { n: duration }) }}</output></span>
-                <input v-model.number="duration" type="range" :aria-label="t('视频时长')" :aria-valuetext="t('{n} 秒', { n: duration })" :min="minimumDuration" :max="maximumDuration" step="1" />
-                <span class="video-duration-limits" aria-hidden="true"><span>{{ t('{n} 秒', { n: minimumDuration }) }}</span><span>{{ t('{n} 秒', { n: maximumDuration }) }}</span></span>
-              </label>
-              <label v-if="kind === 'video'" class="field-label">{{ t('画面比例') }}
-                <Select v-model="ratio" :aria-label="t('画面比例')" :options="[{ value: '16:9', label: t('16:9 · 横屏') }, { value: '9:16', label: t('9:16 · 竖屏') }]" />
-              </label>
-              <label class="field-label">{{ kind === 'image' ? t('目标分辨率') : t('画质') }}
-                <Select v-model="quality" :aria-label="t('画质')" :options="qualityOptions" />
-              </label>
-              <label class="field-label">{{ t('联想等级') }}
-                <Select v-model="thinking" :aria-label="t('联想等级')" :options="[{ value: 'minimal', label: t('Minimal · 轻度') }, { value: 'medium', label: t('Medium · 适中') }, { value: 'high', label: t('High · 丰富') }]" />
-              </label>
-            </div>
-            <p v-if="kind === 'image'" class="field-hint">{{ status.imageMode === 'interactions' ? t('按所选分辨率请求生成，实际像素见作品卡片。自定义比例作为构图偏好。') : status.imageMode === 'upstream' ? t('按服务支持的尺寸请求生成，实际像素见作品卡片。') : t('当前服务仅将分辨率作为创作偏好，选择 4K 不保证输出 4K。实际像素见作品卡片。') }}</p>
-            <div v-if="!embedded" class="reference-field">
-              <label class="field-label">{{ t('参考图片（可选）') }}</label>
-              <input ref="referenceInput" type="file" accept="image/png,image/jpeg,image/webp" multiple hidden @change="addReferences" />
-              <div class="composer-attachments reference-list">
-                <figure v-for="reference in references" :key="reference.url" class="attachment-preview">
-                  <img :src="reference.url" :alt="reference.file.name" :title="reference.file.name" />
-                  <button type="button" class="attachment-remove" :aria-label="t('移除附件')" @click="removeReference(reference.url)"><X :size="12" /></button>
-                </figure>
-                <button v-if="references.length < 4" type="button" class="creation-plus composer-attach reference-add" :aria-label="t('添加参考图片')" :title="t('添加参考图片')" @click="referenceInput?.click()"><Plus :size="18" /></button>
-              </div>
-            </div>
-          </template>
-
-          <button v-if="kind === 'music' && mode === 'inspiration'" type="button" class="secondary-button organize-button" :disabled="locked || !prompt.trim()" @click="organize(true)">
-            <WandSparkles :size="16" />{{ organizing ? t('正在编排歌曲…') : t('整理段落并编辑') }}
-          </button>
+          <MediaFields
+            v-model:selected-model="selectedModel"
+            v-model:mode="mode"
+            v-model:local-prompt="localPrompt"
+            v-model:song="song"
+            v-model:generate-cover="generateCover"
+            v-model:style="style"
+            v-model:ratio="ratio"
+            v-model:custom-ratio="customRatio"
+            v-model:image-count="imageCount"
+            v-model:duration="duration"
+            v-model:quality="quality"
+            v-model:thinking="thinking"
+            :kind="kind"
+            :embedded="embedded"
+            :locked="locked"
+            :name="name"
+            :placeholder="placeholder"
+            :models="models"
+            :selected-model-model="selectedModelModel"
+            :use-draft="useDraft"
+            :prompt="prompt"
+            :optimize-locked="optimizeLocked"
+            :optimizing="optimizing"
+            :optimized-prompt="optimizedPrompt"
+            :optimize-error="optimizeError"
+            :styles="styles"
+            :quality-options="qualityOptions"
+            :minimum-duration="minimumDuration"
+            :maximum-duration="maximumDuration"
+            :image-mode="status.imageMode"
+            :references="references"
+            :organizing="organizing"
+            @enter-composer="enterComposer"
+            @optimize="runOptimize"
+            @accept-optimized="acceptOptimizedPrompt"
+            @discard-optimized="discardOptimized"
+            @move-section="moveSection"
+            @remove-section="song.sections.splice($event, 1)"
+            @add-section="addSection"
+            @add-references="addReferences"
+            @remove-reference="removeReference"
+            @organize="organize(true)"
+          />
         </fieldset>
 
         <p v-if="!embedded && error" class="error-text" role="alert">{{ error }}</p>
@@ -235,18 +154,17 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
-import { ArrowDown, ArrowUp, ArrowUpRight, FileText, Image as ImageIcon, LoaderCircle, Music2, Plus, Sparkles, Trash2, Video, WandSparkles, X } from 'lucide-vue-next';
+import { ArrowUpRight, FileText, Image as ImageIcon, LoaderCircle, Music2, Sparkles, Video, WandSparkles } from 'lucide-vue-next';
 import AccountAvatar from './AccountAvatar.vue';
 import AssetCard from './AssetCard.vue';
 import BrandLogo from './BrandLogo.vue';
 import CreationParameters from './ui/CreationParameters.vue';
-import Select from './ui/Select.vue';
-import { modelPriceLabel } from '../lib/modelPrices';
+import MediaFields from './media/MediaFields.vue';
 import type { Asset, MediaKind, SongDraft } from '../lib/types';
 import { IMAGE_COUNTS, IMAGE_RATIOS, normalizeRatio } from '../lib/generation';
 import { getGallery } from '../lib/gallery';
 import { galleryTitle } from '../lib/galleryDetail';
-import { newSong, SECTION_LABELS, SECTION_TYPES } from '../lib/music';
+import { newSong } from '../lib/music';
 import { attachmentImages, attachmentPrompt, type ComposerAttachment } from '../lib/attachments';
 import { t } from '../lib/i18n';
 import {
@@ -369,7 +287,6 @@ const { optimizing, optimizedPrompt, optimizeError, optimize, acceptOptimized, d
 const error = ref('');
 const errorNotice = ref<HTMLElement | null>(null);
 const references = ref<{ file: File; url: string }[]>([]);
-const referenceInput = ref<HTMLInputElement | null>(null);
 const localRequests = ref<CreationRequest[]>([]);
 const attachmentText = computed(() => attachmentPrompt(props.attachments));
 const referenceImages = computed(() => attachmentImages(props.attachments));

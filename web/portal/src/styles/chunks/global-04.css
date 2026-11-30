@@ -1,0 +1,47 @@
+
+
+/* Waterfall layout, matching the public gallery: cards flow down columns and
+   keep their own media height instead of stretching into equal grid rows. */
+.library-grid {
+  columns: 4 250px;
+  column-gap: 1.1rem;
+}
+.library-grid .asset-card {
+  display: block;
+  break-inside: avoid;
+  margin: 0 0 1.1rem;
+}
+.library-grid .asset-preview {
+  min-height: 0;
+}
+.library-grid .asset-preview > img {
+  aspect-ratio: var(--asset-ratio, auto);
+  height: auto;
+  max-height: 560px;
+}
+.library-grid .card-video-container {
+  aspect-ratio: 16 / 10;
+  height: auto;
+  min-height: 0;
+  max-height: none;
+}
+.library-grid .card-video-cover {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  max-height: none;
+  object-fit: cover;
+}
+.library-grid .card-audio-container {
+  aspect-ratio: 1;
+  height: auto;
+  min-height: 0;
+}
+.library-grid .asset-placeholder {
+  min-height: 220px;
+}
+@media (max-width: 640px) {
+  .library-grid { column-gap: 0.8rem; }
+  .library-grid .asset-card { margin-bottom: 0.8rem; }
+}

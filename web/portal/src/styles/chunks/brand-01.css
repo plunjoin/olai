@@ -1,0 +1,4 @@
+
+.count-options { display: flex; gap: 4px; margin: 0 0 4px; padding: 3px; border-radius: 10px; background: #f1f4fa; }
+.count-options button { flex: 1; min-height: 34px; border-radius: 8px; font-size: 12px; font-weight: 600; color: #8b97ad; font-variant-numeric: tabular-nums; }
+.count-options button.selected { background: white; color: #3d4f72; box-shadow: 0 1px 3px #263a630f; }

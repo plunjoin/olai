@@ -1,0 +1,120 @@
+
+@media (max-width: 768px) {
+.chat-body { --sidebar-duration: .18s; --sidebar-easing: cubic-bezier(0.16, 1, 0.3, 1); }
+.sidebar {
+  width: min(300px, 86vw);
+  min-width: 0;
+  height: 100dvh;
+  box-shadow: 15px 0 50px #25376116;
+  background: #fcfdff;
+  transform: translateX(-100%);
+  transition: transform .22s cubic-bezier(.4, 0, .2, 1);
+}
+.sidebar.open { transform: translateX(0); }
+.sidebar.collapsed { width: min(300px, 86vw); transform: translateX(-100%); }
+.sidebar-rail { display: none !important; }
+.sidebar-panel { display: flex !important; width: 100%; }
+.sidebar-overlay { background: #25345c36; backdrop-filter: blur(4px); }
+  .session-actions { opacity: 1; }
+  .topbar { height: 59px; padding: 0 16px; }
+  .breadcrumbs { gap: 8px; font-size: 11px; }
+  .topbar-brand, .breadcrumb-slash { display: none; }
+  .topbar-actions { gap: 10px; }
+  .topbar-settings { font-size: 10px; padding: 7px 9px; }
+  .topbar-settings > svg:last-child { display: none; }
+  .topbar-github { padding: 6px 8px; }
+  .topbar-github svg { width: 14px; height: 14px; }
+  .home-page, .media-workspace, .library-page { padding: 23px 18px 26px; }
+  .page-intro { flex-direction: row; align-items: center; margin-bottom: 20px; gap: 9px; }
+  .page-intro h1 { font-size: 23px; }
+  .page-intro p { font-size: 11px; }
+  .eyebrow { font-size: 8px; letter-spacing: 1px; }
+  .intro-date { display: none; }
+  .hero { padding: 25px 23px 19px; grid-template-columns: 1fr; min-height: 0; gap: 13px; border-radius: 19px; }
+  .hero-content h2 { font-size: 34px; }
+  .hero-content p { font-size: 11px; margin-bottom: 18px; }
+  .hero-label { margin-bottom: 13px; }
+  .hero-footnote { display: none; }
+  .hero-art-wrapper { min-height: 190px; max-width: 100%; margin: 0; }
+  .hero-art-wrapper .companion { width: 205px !important; }
+  .hero-orbit { width: 240px; height: 240px; }
+  .hero-orbit-two { width: 175px; height: 175px; }
+  .note-hello { top: 7%; right: 4%; }
+  .note-image { top: 70%; left: 0; }
+  .hero-star { top: 13%; left: 9%; }
+  .mascot-shadow { bottom: 0; }
+  .section-heading { margin-top: 25px; }
+  .section-heading h2 { font-size: 15px; gap: 10px; }
+  .section-heading h2 span { font-size: 9px; }
+  .tool-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .tool-card h3 { font-size: 13px; }
+  .tool-card p { font-size: 11px; min-height: 40px; }
+  .tool-card-top { margin-bottom: 11px; }
+  .tool-icon { width: 33px !important; height: 33px !important; }
+  .tool-action { margin-top: 10px; }
+  .inspiration-card { grid-template-columns: 120px minmax(0, 1fr); }
+  .workspace-strip { display: grid; grid-template-columns: 32px 1fr; padding: 15px; align-items: center; }
+  .workspace-strip .text-button { grid-column: 2; margin-left: 0; justify-self: start; }
+  .workspace-strip p { line-height: 1.9; }
+  .page-footer { font-size: 8px; }
+  .generation-layout { gap: 24px; margin-top: 23px; }
+  .generation-panel { padding: 19px; border-radius: 15px; }
+  .generation-empty { min-height: 350px; padding: 25px 16px; gap: 14px; }
+  .generation-empty p { font-size: 11px; }
+  .embedded-creation .generation-empty { min-height: 260px; padding: 20px 14px; }
+  .embedded-creation .generation-empty h1 { font-size: 17px; }
+  .embedded-creation .generation-empty .suggestion-grid { grid-template-columns: minmax(0, 1fr); width: 100%; }
+  .results-grid, .library-grid,
+  .embedded-creation .results-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .results-heading { flex-wrap: wrap; gap: 6px 10px; }
+  .results-heading-note { white-space: normal; }
+  .workspace-toolbar { padding: 12px 18px; gap: 5px; }
+  .workspace-label { font-size: 11px; }
+  .toolbar-right .secondary-button { font-size: 10px; padding: 7px 9px; }
+  .chat-scroll { padding: 0 18px; }
+  .chat-welcome { padding: 22px 0; }
+  .welcome-symbol { width: 164px; height: 140px; margin-bottom: 12px; }
+  .welcome-symbol .companion { width: 155px !important; }
+  .chat-welcome h1 { font-size: 20px; line-height: 1.7; }
+  .chat-welcome > p { font-size: 11px; }
+  .chat-welcome .eyebrow { font-size: 7px; letter-spacing: .9px; }
+  .suggestion-grid { grid-template-columns: minmax(0, 1fr); margin-top: 22px; gap: 9px; }
+  .suggestion-grid button { padding: 12px 15px; }
+  .suggestion-grid button p { margin-top: 4px; }
+  .composer-area { padding: 12px 15px 16px; }
+  .composer { padding: 12px 14px 10px; border-radius: 14px; }
+  .composer textarea { font-size: 16px; }
+  .composer-mode-heading > small { display: none; }
+  .composer-tools { gap: 8px; }
+  .composer-tools > span { font-size: 9px; }
+  .embedded-creation { padding: 20px 0; }
+  .embedded-creation .generation-layout { grid-template-columns: minmax(0, 1fr); gap: 20px; }
+  .parameters-scroll .field-label input, .parameters-scroll .field-label select { font-size: 16px; }
+  .parameters-scroll .song-section > input, .parameters-scroll .song-section > textarea { font-size: 16px; }
+  .embedded-creation .generation-panel { padding: 16px; }
+  .embedded-creation .generation-empty { min-height: 300px; }
+  .composer-hint { font-size: 8px; }
+  .composer-hint span:last-child { display: none; }
+  .message { gap: 10px; }
+  .message-main { min-width: 0; }
+  .markdown { font-size: 13px; overflow-wrap: anywhere; }
+  .thinking-orb-container { gap: 5px; }
+  .thinking-orb-label { font-size: 9px; }
+  .library-toolbar { gap: 13px; }
+  .filter-tabs { justify-content: space-between; gap: 2px; }
+  .filter-tabs button { padding: 7px; font-size: 10px; }
+  .library-empty { min-height: 400px; padding: 28px 15px; }
+  .library-empty h2 { font-size: 17px; }
+  .empty-library-actions { flex-wrap: wrap; justify-content: center; gap: 7px; }
+  .empty-library-actions .secondary-button { font-size: 10px; padding: 8px; }
+  .settings-scroll { padding: 19px 20px; }
+  .field-label input, .field-label textarea, .field-label select, .prompt-input, .password-field input, .session-search, .search-input input { font-size: 16px; }
+  .modal-heading { padding: 20px; }
+  .modal-heading h2 { font-size: 17px; }
+  .modal-footer { padding: 15px 20px; }
+  .section-title-row { gap: 8px; flex-wrap: wrap; }
+  .action-dialog { padding: 26px 23px; }
+  .toast { right: 16px; bottom: 16px; font-size: 11px; }
+}

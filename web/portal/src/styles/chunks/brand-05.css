@@ -1,0 +1,55 @@
+
+
+/* Settings · long-term memory */
+.memory-section .memory-count { margin-left: auto; font-size: 10px; font-weight: 500; color: #8b98b1; letter-spacing: .02em; }
+.memory-guest { display: flex; align-items: center; gap: 11px; padding: 13px 14px; border: 1px dashed #d6dff2; border-radius: 12px; background: #f8faff; color: #8b98b1; }
+.memory-guest > svg { color: #93a3d6; flex-shrink: 0; }
+.memory-guest-copy { flex: 1; min-width: 0; }
+.memory-guest-copy strong { display: block; font-size: 12px; font-weight: 600; color: #5b688a; }
+.memory-guest-copy p { margin-top: 2px; font-size: 10.5px; line-height: 1.55; color: #8b98b1; }
+.memory-login { flex-shrink: 0; text-decoration: none; min-height: 32px; padding: 0 12px; font-size: 11px; }
+.memory-loading { padding: 12px 0; font-size: 11.5px; color: #8b98b1; }
+.memory-error { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 10px; padding: 9px 11px; border-radius: 10px; background: #fdf0f3; color: #b54a62; font-size: 11px; line-height: 1.5; }
+.memory-retry { border: 0; background: none; color: #b54a62; font-size: 11px; font-weight: 600; text-decoration: underline; cursor: pointer; flex-shrink: 0; }
+.memory-toggle-row { display: flex; align-items: center; justify-content: space-between; gap: 14px; min-height: 52px; padding: 10px 12px; border: 1px solid var(--border-subtle); border-radius: 12px; background: #fbfcff; margin-bottom: 8px; cursor: pointer; transition: border-color .18s, background .18s; }
+.memory-toggle-row:hover { border-color: var(--border-highlight); background: #f7f9ff; }
+.memory-toggle-row.is-disabled { opacity: .55; cursor: default; }
+.memory-toggle-copy { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.memory-toggle-copy strong { font-size: 12px; font-weight: 600; color: #4b5874; }
+.memory-toggle-copy small { font-size: 10.5px; line-height: 1.55; color: #8a96ad; }
+.memory-toggle-row .memory-switch { appearance: none; -webkit-appearance: none; width: 34px; height: 20px; border-radius: 999px; border: 0; background: #dce4f2; position: relative; flex-shrink: 0; cursor: pointer; transition: background .18s; }
+.memory-toggle-row .memory-switch::after { content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(31, 41, 71, .28); transition: transform .18s var(--ease-out); }
+.memory-toggle-row .memory-switch:checked { background: var(--accent-lime); }
+.memory-toggle-row .memory-switch:checked::after { transform: translateX(14px); }
+.memory-toggle-row .memory-switch:disabled { cursor: default; opacity: .55; }
+.memory-toggle-row .memory-switch:focus-visible { outline: 0; box-shadow: var(--ring); }
+.memory-add { display: flex; gap: 8px; margin-top: 10px; }
+.memory-add input { flex: 1; min-width: 0; min-height: 40px; padding: 9px 12px; border: 1px solid var(--border-subtle); border-radius: 11px; background: #fbfcff; color: var(--text-primary); font-size: 12px; }
+.memory-add input:focus { border-color: #91a2ef; }
+.memory-add .secondary-button { min-height: 40px; padding: 0 16px; font-size: 11.5px; flex-shrink: 0; }
+.memory-hint { margin-top: 8px; font-size: 10.5px; color: #b07a3d; }
+.memory-list { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 8px; }
+.memory-item { display: flex; align-items: flex-start; gap: 10px; padding: 11px 12px; border: 1px solid var(--border-subtle); border-radius: 12px; background: #fff; }
+.memory-item.is-editing { flex-direction: column; gap: 8px; border-color: var(--border-highlight); background: #fbfcff; }
+.memory-item-body { flex: 1; min-width: 0; }
+.memory-item-body p { margin: 0; font-size: 12px; line-height: 1.65; color: #43506b; overflow-wrap: anywhere; }
+.memory-source { display: inline-block; margin-top: 6px; padding: 2px 7px; border-radius: 999px; background: #eef2fb; color: #7b89a4; font-size: 9.5px; line-height: 1.5; }
+.memory-source.auto { background: var(--accent-lime-subtle); color: #5b68c9; }
+.memory-item-actions { display: flex; align-items: center; gap: 2px; flex-shrink: 0; }
+.memory-item-actions .icon-button { width: 27px; height: 27px; padding: 0; }
+.memory-item textarea { width: 100%; min-height: 58px; padding: 9px 11px; border: 1px solid var(--border-subtle); border-radius: 10px; background: #fff; color: var(--text-primary); font: inherit; font-size: 12px; line-height: 1.6; resize: vertical; }
+.memory-edit-actions { display: flex; align-items: center; gap: 7px; }
+.memory-edit-count { margin-right: auto; font-size: 9.5px; color: #9aa5ba; }
+.memory-edit-actions .secondary-button,
+.memory-edit-actions .primary-button { min-height: 30px; padding: 0 12px; font-size: 10.5px; }
+.memory-empty { display: flex; align-items: center; justify-content: center; gap: 8px; margin-top: 12px; padding: 18px 14px; border: 1px dashed #dbe3f1; border-radius: 12px; background: #fafbff; color: #94a0b6; font-size: 11px; }
+.memory-empty svg { color: #a7b2cc; }
+.memory-clear { display: block; margin: 11px auto 0; padding: 3px 2px; border: 0; background: none; color: #b55d70; font-size: 10.5px; cursor: pointer; }
+.memory-clear:hover { color: var(--color-danger); text-decoration: underline; }
+.memory-save-hint { margin-top: 7px; text-align: center; font-size: 9.5px; color: #a2acbe; }
+@media (max-width: 520px) {
+  .memory-add { flex-direction: column; }
+  .memory-add .secondary-button { width: 100%; }
+  .memory-guest { flex-wrap: wrap; }
+  .memory-login { width: 100%; justify-content: center; }
+}

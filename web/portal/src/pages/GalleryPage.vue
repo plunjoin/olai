@@ -3,57 +3,28 @@
     <PlazaRail :user="user" :short-film="status.shortFilm" />
 
     <div class="plaza-main">
-      <header class="plaza-topbar">
-        <div class="plaza-search" :class="{ 'has-tags': selectedTags.length }">
-          <Search :size="18" stroke-width="1.8" />
-          <span v-for="tag in selectedTags" :key="tag" class="plaza-search-chip">
-            <span>#{{ tag }}</span>
-            <button type="button" :aria-label="t('移除标签：{tag}', { tag })" @click="removeTag(tag)"><X :size="12" /></button>
-          </span>
-          <input
-            v-model="search"
-            type="search"
-            :aria-label="t('搜索作品')"
-            :placeholder="t('搜索作品、风格或提示词，输入 # 标签后回车')"
-            @keydown.enter.prevent="commitTypedTags"
-          />
-          <button v-if="search || selectedTags.length" type="button" class="plaza-search-clear" :aria-label="t('清除搜索')" @click="clearSearch"><X :size="15" /></button>
-        </div>
-        <div class="plaza-topbar-actions">
-          <RouterLink v-if="user" class="plaza-topbar-account" to="/account" :aria-label="t('我的账号 · {name}', { name: accountName })">
-            <AccountAvatar :name="accountName" :avatar="user.avatar" :size="28" />
-            <span>{{ accountName }}</span>
-          </RouterLink>
-          <RouterLink v-else class="plaza-topbar-login" to="/login">{{ t('登录') }}</RouterLink>
-        </div>
-      </header>
-
-      <nav v-if="!active || !isNarrow" class="plaza-tabs" :aria-label="t('作品筛选')">
-        <div class="plaza-tab-list" role="tablist">
-          <button
-            v-for="tab in tabs"
-            :key="tab.key"
-            type="button"
-            role="tab"
-            :aria-selected="filter === tab.key"
-            :class="{ 'is-active': filter === tab.key }"
-            @click="changeFilter(tab.key)"
-          >{{ tab.label }}<span v-if="tab.key === 'favorites' && favoriteTotal" class="plaza-tab-count">{{ favoriteTotal }}</span></button>
-        </div>
-        <form v-if="pendingFolder" class="plaza-folder-picker" @submit.prevent="saveFolder">
-          <span>{{ t('收藏到') }}</span>
-          <select :aria-label="t('选择收藏分类')" @change="chooseFolder(($event.target as HTMLSelectElement).value)">
-            <option value="">{{ t('未分类') }}</option>
-            <option v-for="folder in folders" :key="folder.id" :value="folder.id">{{ folder.name }}</option>
-          </select>
-          <input v-model="folderName" maxlength="24" :aria-label="t('新分类名称')" :placeholder="t('新建分类')" />
-          <button type="submit">{{ t('创建') }}</button>
-        </form>
-        <div class="plaza-sort" role="group" :aria-label="t('作品排序')">
-          <button type="button" :class="{ 'is-active': sort === 'new' }" :aria-pressed="sort === 'new'" @click="changeSort('new')"><Clock3 :size="14" />{{ t('最新') }}</button>
-          <button type="button" :class="{ 'is-active': sort === 'hot' }" :aria-pressed="sort === 'hot'" @click="changeSort('hot')"><Flame :size="14" />{{ t('最热') }}</button>
-        </div>
-      </nav>
+      <PlazaToolbar
+        v-model:search="search"
+        v-model:folder-name="folderName"
+        :selected-tags="selectedTags"
+        :user="user"
+        :account-name="accountName"
+        :detail-open="Boolean(active)"
+        :narrow="isNarrow"
+        :tabs="tabs"
+        :filter="filter"
+        :favorite-total="favoriteTotal"
+        :folder-pending="Boolean(pendingFolder)"
+        :folders="folders"
+        :sort="sort"
+        @remove-tag="removeTag"
+        @commit-tags="commitTypedTags"
+        @clear-search="clearSearch"
+        @change-filter="changeFilter"
+        @choose-folder="chooseFolder"
+        @save-folder="saveFolder"
+        @change-sort="changeSort"
+      />
 
       <main class="plaza-content" :class="{ 'has-detail': Boolean(active) }">
         <!-- The open work is a real column in the flow, not an overlay: it
@@ -80,61 +51,27 @@
           />
         </div>
 
-        <div class="plaza-feed">
-          <div v-if="loading && !assets.length" class="plaza-masonry plaza-skeletons" aria-busy="true" aria-live="polite">
-            <div v-for="index in 16" :key="index" class="plaza-skeleton" :class="`is-${index % 4}`"><span /><i /></div>
-          </div>
-          <div v-else-if="visible.length" class="plaza-masonry">
-            <PlazaCard
-              v-for="asset in visible"
-              :key="asset.id"
-              :asset="asset"
-              :favorite="Boolean(asset.favorite)"
-              @open="openDetail"
-              @favorite="toggleFavorite"
-              @download="downloadAsset"
-              @share="shareAsset"
-              @report="reportTarget = $event"
-              @tag="filterByTag"
-            />
-          </div>
-          <div v-else-if="!active" class="plaza-empty">
-            <template v-if="error && !assets.length">
-              <CircleAlert :size="30" />
-              <h2>{{ t('作品广场暂时走神了') }}</h2>
-              <p>{{ error }}</p>
-              <button type="button" class="plaza-empty-action" @click="load(0, true)">{{ t('重新加载') }}</button>
-            </template>
-            <template v-else-if="filter === 'favorites' && !assets.length">
-              <Bookmark :size="30" />
-              <h2>{{ t('还没有收藏的作品') }}</h2>
-              <p>{{ t('在作品卡片右上角点一下书签，收藏会保存到你的账号。') }}</p>
-              <button type="button" class="plaza-empty-action" @click="changeFilter('all')">{{ t('查看全部作品') }}</button>
-            </template>
-            <template v-else-if="assets.length">
-              <Search :size="30" />
-              <h2>{{ t('还没有匹配的作品') }}</h2>
-              <p>{{ t('试试其他关键词，或切换作品类型。') }}</p>
-              <button type="button" class="plaza-empty-action" @click="resetFilters">{{ t('查看全部作品') }}</button>
-            </template>
-            <template v-else>
-              <ImageIcon :size="30" />
-              <h2>{{ t('作品广场还没有作品') }}</h2>
-              <p>{{ t('完成的图像、视频与音乐会出现在这里。来创作第一件吧。') }}</p>
-              <div class="plaza-empty-links">
-                <RouterLink to="/image">{{ t('生成图像') }}</RouterLink>
-                <RouterLink to="/video">{{ t('生成视频') }}</RouterLink>
-                <RouterLink to="/music">{{ t('生成音乐') }}</RouterLink>
-              </div>
-            </template>
-          </div>
-
-          <div ref="sentinel" class="plaza-sentinel" aria-live="polite">
-            <span v-if="loadingMore"><LoaderCircle :size="15" class="spin" />{{ t('正在加载更多公开作品…') }}</span>
-            <button v-else-if="error && assets.length" type="button" class="plaza-sentinel-retry" @click="loadMore">{{ t('加载失败，点击重试') }}</button>
-            <span v-else-if="nextOffset === null && assets.length" class="is-end">{{ t('已经看到全部公开作品了。') }}</span>
-          </div>
-        </div>
+        <PlazaFeed
+          v-model:sentinel="sentinel"
+          :assets="assets"
+          :visible="visible"
+          :loading="loading"
+          :loading-more="loadingMore"
+          :error="error"
+          :filter="filter"
+          :detail-open="Boolean(active)"
+          :reached-end="nextOffset === null"
+          @open="openDetail"
+          @favorite="toggleFavorite"
+          @download="downloadAsset"
+          @share="shareAsset"
+          @report="reportTarget = $event"
+          @tag="filterByTag"
+          @reload="load(0, true)"
+          @show-all="changeFilter('all')"
+          @reset-filters="resetFilters"
+          @load-more="loadMore"
+        />
       </main>
     </div>
 
@@ -152,17 +89,15 @@
 <script setup lang="ts">
 import { computed, inject, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import {
-  Bookmark, CircleAlert, Clock3, Flame, Image as ImageIcon, LoaderCircle, Search, X,
-} from 'lucide-vue-next';
+import { CircleAlert, X } from 'lucide-vue-next';
 import PlazaRail from '../components/plaza/PlazaRail.vue';
-import PlazaCard from '../components/plaza/PlazaCard.vue';
+import PlazaToolbar from '../components/plaza/PlazaToolbar.vue';
+import PlazaFeed from '../components/plaza/PlazaFeed.vue';
 import PlazaDetail from '../components/plaza/PlazaDetail.vue';
 import GalleryReportDialog from '../components/GalleryReportDialog.vue';
 import GlobalPlayer from '../components/GlobalPlayer.vue';
 import ShareDialog from '../components/ShareDialog.vue';
 import WorkEditorDialog from '../components/WorkEditorDialog.vue';
-import AccountAvatar from '../components/AccountAvatar.vue';
 import { accountRequest, type Account } from '../lib/account';
 import {
   getGallery, importGalleryFavorites, recordGalleryDownload, recordGalleryView, setGalleryFavorite,

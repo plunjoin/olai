@@ -1,0 +1,102 @@
+
+
+/* ==========================================================================
+   Responsive Adaptations
+   ========================================================================== */
+
+@media (max-width: 1024px) {
+  .hero {
+    grid-template-columns: 1fr;
+    gap: 2rem;
+  }
+  .tool-grid {
+    grid-template-columns: repeat(2, 1fr);
+  }
+  .inspiration-grid {
+    grid-template-columns: 1fr;
+  }
+  .generation-layout {
+    grid-template-columns: 1fr;
+  }
+  .generation-panel {
+    position: static;
+  }
+}
+
+@media (max-width: 768px) {
+  .topbar {
+    padding: 0 0.85rem;
+    z-index: 60;
+  }
+  .breadcrumbs {
+    white-space: nowrap;
+  }
+  .main-shell {
+    margin-left: 0 !important;
+    width: 100% !important;
+  }
+  .sidebar {
+    position: fixed;
+    top: 0;
+    left: 0;
+    margin-left: 0 !important;
+    width: 280px;
+    max-width: 85vw;
+    height: 100vh;
+    transform: translateX(-100%);
+    box-shadow: 10px 0 30px rgba(0, 0, 0, 0.5);
+    z-index: 100;
+    visibility: visible !important;
+    pointer-events: auto !important;
+    transition: transform var(--transition);
+  }
+  .sidebar.open {
+    transform: translateX(0);
+  }
+  .sidebar.collapsed {
+    transform: translateX(-100%);
+  }
+  .sidebar-overlay {
+    display: block;
+    position: fixed;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.65);
+    backdrop-filter: blur(4px);
+    z-index: 90;
+    cursor: pointer;
+  }
+  .collapse-icon-desktop {
+    display: none !important;
+  }
+  .collapse-icon-mobile {
+    display: inline-block !important;
+  }
+  .mobile-menu {
+    display: inline-flex !important;
+  }
+  .home-page, .media-workspace, .library-page {
+    padding: 1.25rem 1rem 3rem;
+  }
+  .tool-grid, .results-grid {
+    grid-template-columns: 1fr;
+  }
+  .suggestion-grid {
+    grid-template-columns: 1fr;
+  }
+  .workspace-strip {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+  .page-intro {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.5rem;
+  }
+  .library-toolbar {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .search-input {
+    width: 100%;
+  }
+}
