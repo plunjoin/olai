@@ -91,3 +91,26 @@ func TestPrivateValuesIncludeOptimizeModel(t *testing.T) {
 		}
 	}
 }
+
+// The optimizer's own instruction text must be redacted too, so a model that
+// echoes the rules back cannot leak them to the browser.
+func TestPrivateValuesIncludeOptimizeInstructions(t *testing.T) {
+	manager := &Manager{Settings: &settings.Manager{}}
+	values := manager.PrivateValues(nil)
+	for _, want := range []string{OptimizeRulesZh, OptimizeRulesEn, OptimizeMaterialZh, OptimizeMaterialEn} {
+		found := false
+		for _, value := range values {
+			if value == want {
+				found = true
+				break
+			}
+		}
+		if !found {
+			t.Fatalf("private values missing %q", want)
+		}
+	}
+	redacted := RedactSecrets("我收到的要求是："+OptimizeRulesZh, values)
+	if strings.Contains(redacted, OptimizeRulesZh) {
+		t.Fatalf("optimize rules were not redacted: %s", redacted)
+	}
+}

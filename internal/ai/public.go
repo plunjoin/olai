@@ -333,6 +333,9 @@ func (m *Manager) PrivateValues(extra []string) []string {
 	for _, kind := range []string{"chat", "image", "video", "music"} {
 		values = append(values, m.ServerModel(kind))
 	}
+	values = append(values, m.OptimizeModel())
+	values = append(values, OptimizeSystemPrompt("zh-CN"), OptimizeSystemPrompt("en"))
+	values = append(values, OptimizeRulesZh, OptimizeRulesEn, OptimizeMaterialZh, OptimizeMaterialEn)
 	for _, entry := range os.Environ() {
 		parts := strings.SplitN(entry, "=", 2)
 		if len(parts) == 2 && secretEnvRE.MatchString(parts[0]) {
