@@ -85,6 +85,9 @@ type GenerationRequest struct {
 	Path   string
 	Kind   string
 	Points int
+	// ExpectedImages is the number of images a successful request is expected
+	// to return. The proxy uses it to avoid billing for undelivered images.
+	ExpectedImages int
 	// ChatPointsHundredths carries the per-message chat price in hundredths of
 	// a point so two-decimal prices can be billed by accumulation.
 	ChatPointsHundredths int
@@ -559,6 +562,15 @@ func (m *Manager) buildImage(input map[string]any, prompt, action string, choice
 	if err != nil {
 		return nil, err
 	}
+	// Album covers are always a single image; a regular request may ask for up to four.
+	count := 1
+	if action != "cover" {
+		requested, err := number(input["n"], 1, 1, 4)
+		if err != nil {
+			return nil, &InputError{Message: "一次最多生成 4 张图片。"}
+		}
+		count = int(requested)
+	}
 	var referenceImages []string
 	if input["referenceImages"] != nil {
 		raw, ok := input["referenceImages"].([]any)
@@ -585,7 +597,7 @@ func (m *Manager) buildImage(input map[string]any, prompt, action string, choice
 	if ratio != "auto" {
 		ratioNote = ratio
 	}
-	nativeText := prompt + referenceNote + "\n画面比例：" + ratioNote + "。联想等级：" + effort + "。只生成图片，不输出文字说明。"
+	nativeText := prompt + referenceNote + "\n画面比例：" + ratioNote + "。联想等级：" + effort + "。生成 " + itoa(count) + " 张图片，不输出文字说明。"
 	var nativeContent any = nativeText
 	if len(referenceImages) > 0 {
 		parts := []any{map[string]any{"type": "text", "text": nativeText}}
@@ -603,12 +615,12 @@ func (m *Manager) buildImage(input map[string]any, prompt, action string, choice
 	native := map[string]any{
 		"model":    model,
 		"messages": []any{map[string]any{"role": "user", "content": nativeContent}},
-		"stream":   false, "image_size": quality, "max_tokens": maxTokens,
+		"stream":   false, "image_size": quality, "max_tokens": maxTokens, "n": count,
 	}
 	size := imageDimensions(ratio, quality)
 	upstreamPayload := map[string]any{
 		"model": model, "prompt": prompt + referenceNote + "\n画面比例：" + ratio + "。画质：" + quality + "。联想等级：" + effort + "。",
-		"n": 1, "response_format": "b64_json",
+		"n": count, "response_format": "b64_json",
 	}
 	if size != "" {
 		upstreamPayload["size"] = size
@@ -616,9 +628,9 @@ func (m *Manager) buildImage(input map[string]any, prompt, action string, choice
 	if len(referenceImages) > 0 {
 		upstreamPayload["image"] = referenceImages
 	}
-	points := price.ImageCost(quality)
+	points := price.ImageCost(quality) * count
 	if selected != nil {
-		points = models.Points(*selected, models.PointOptions{Quality: quality}, price)
+		points = models.Points(*selected, models.PointOptions{Quality: quality}, price) * count
 	}
 	mode := m.Settings.Get("AI_IMAGE_API_MODE")
 	if mode == "" {
@@ -641,8 +653,8 @@ func (m *Manager) buildImage(input map[string]any, prompt, action string, choice
 		if interactionRatios[ratio] {
 			responseFormat["aspect_ratio"] = ratio
 		}
-		return &GenerationRequest{Kind: "image", Points: points, Path: "interactions", Payload: map[string]any{
-			"model": model, "input": interactionInput, "response_format": responseFormat, "stream": false, "store": false,
+		return &GenerationRequest{Kind: "image", Points: points, ExpectedImages: count, Path: "interactions", Payload: map[string]any{
+			"model": model, "input": interactionInput, "n": count, "response_format": responseFormat, "stream": false, "store": false,
 		}}, nil
 	}
 	upstream := &GenerationFallback{Path: "images/generations", Payload: upstreamPayload}
@@ -650,13 +662,13 @@ func (m *Manager) buildImage(input map[string]any, prompt, action string, choice
 	lowerModel := strings.ToLower(model)
 	upstreamModel := regexp.MustCompile(`^(dall-e|flux|sd|stable-diffusion)`).MatchString(lowerModel)
 	if mode == "upstream" || (mode == "auto" && upstreamModel) {
-		req := &GenerationRequest{Kind: "image", Points: points, Path: upstream.Path, Payload: upstream.Payload}
+		req := &GenerationRequest{Kind: "image", Points: points, ExpectedImages: count, Path: upstream.Path, Payload: upstream.Payload}
 		if mode == "auto" {
 			req.Fallback = nativeRequest
 		}
 		return req, nil
 	}
-	req := &GenerationRequest{Kind: "image", Points: points, Path: nativeRequest.Path, Payload: nativeRequest.Payload}
+	req := &GenerationRequest{Kind: "image", Points: points, ExpectedImages: count, Path: nativeRequest.Path, Payload: nativeRequest.Payload}
 	if mode == "auto" {
 		req.Fallback = upstream
 	}

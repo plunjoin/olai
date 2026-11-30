@@ -506,6 +506,22 @@ func (s *Server) handleProxy(w http.ResponseWriter, r *http.Request) {
 			s.proxyError(w, err, true, timeoutCtx, r)
 			return
 		}
+		refundShortfall := func(result map[string]any) bool {
+			if generation == nil || generation.Kind != "image" || generation.ExpectedImages <= 1 || result == nil {
+				return false
+			}
+			delivered, ok := result["data"].([]any)
+			if !ok || len(delivered) >= generation.ExpectedImages {
+				return false
+			}
+			unit := generation.Points / generation.ExpectedImages
+			if unit <= 0 || charged == nil || charged.cost != generation.Points {
+				return false
+			}
+			s.DB.CreditPoints(context.Background(), charged.userID, int64(unit*(generation.ExpectedImages-len(delivered))), "refund", charged.ref, "", int64(s.Pricing.SignupBonus()))
+			charged.cost = unit * len(delivered)
+			return true
+		}
 		if object, ok := value.(map[string]any); ok && object["error"] != nil {
 			refund()
 			if releaseSlot != nil {
@@ -562,6 +578,7 @@ func (s *Server) handleProxy(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		}
+		refundShortfall(result)
 		if releaseSlot != nil {
 			releaseSlot()
 			releaseSlot = nil
