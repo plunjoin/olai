@@ -63,7 +63,8 @@ jobs:
             echo "::error title=Invalid DEPLOY_PORT::DEPLOY_PORT must be a number when set." >&2
             exit 1
           fi
-          if ! git ls-remote --exit-code --tags origin "refs/tags/$tag" >/dev/null; then
+          repo_url="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git"
+          if ! git ls-remote --exit-code --tags "$repo_url" "refs/tags/$tag" >/dev/null; then
             echo "::error title=Tag not found::Push $tag before deploying it." >&2
             exit 1
           fi
