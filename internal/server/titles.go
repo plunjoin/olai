@@ -1,12 +1,8 @@
 package server
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
-	"fmt"
-	"io"
 	"log"
 	"net/http"
 	"strings"
@@ -107,66 +103,21 @@ func (s *Server) titleAllowed(r *http.Request) bool {
 // title. The reply is scrubbed of configured secrets but keeps ordinary words
 // such as model names a user may legitimately mention in their prompt.
 func (s *Server) callTitleModel(ctx context.Context, kind, locale, text, reply string) (string, error) {
-	base := strings.TrimRight(s.AI.Env("AI_API_BASE_URL"), "/")
-	key := s.AI.Env("AI_API_KEY")
-	if base == "" || key == "" {
-		return "", errors.New("AI 服务尚未配置")
-	}
-	payload := map[string]any{
-		"model":       s.AI.ServerModel("chat"),
-		"stream":      false,
-		"temperature": 0.3,
-		"max_tokens":  60,
-		"messages": []any{
-			map[string]any{"role": "system", "content": ai.TitleSystemPrompt(locale)},
-			map[string]any{"role": "user", "content": ai.BuildTitlePrompt(kind, locale, text, reply)},
-		},
-	}
-	encoded, err := json.Marshal(payload)
+	upstream, err := s.AI.NewUpstream()
 	if err != nil {
 		return "", err
 	}
-	genCtx, cancel := context.WithTimeout(ctx, titleTimeout)
-	defer cancel()
-	request, err := http.NewRequestWithContext(genCtx, http.MethodPost, base+"/chat/completions", bytes.NewReader(encoded))
+	upstream.Timeout = titleTimeout
+	content, err := upstream.Complete(ctx, s.AI.ServerModel("chat"), ai.ChatOptions{
+		System:      ai.TitleSystemPrompt(locale),
+		User:        ai.BuildTitlePrompt(kind, locale, text, reply),
+		Temperature: 0.3,
+		MaxTokens:   60,
+	})
 	if err != nil {
 		return "", err
 	}
-	request.Header.Set("Authorization", "Bearer "+key)
-	request.Header.Set("Content-Type", "application/json")
-	request.Header.Set("Accept", "application/json")
-	request.Header.Set("User-Agent", "olai")
-	client := &http.Client{
-		Timeout:       titleTimeout,
-		CheckRedirect: func(req *http.Request, via []*http.Request) error { return http.ErrUseLastResponse },
-	}
-	response, err := client.Do(request)
-	if err != nil {
-		return "", err
-	}
-	defer response.Body.Close()
-	if response.StatusCode != http.StatusOK {
-		_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, 1<<20))
-		return "", fmt.Errorf("上游返回 %d", response.StatusCode)
-	}
-	body, err := io.ReadAll(io.LimitReader(response.Body, 1<<20))
-	if err != nil {
-		return "", err
-	}
-	var result struct {
-		Choices []struct {
-			Message struct {
-				Content any `json:"content"`
-			} `json:"message"`
-		} `json:"choices"`
-	}
-	if err := json.Unmarshal(body, &result); err != nil {
-		return "", err
-	}
-	if len(result.Choices) == 0 {
-		return "", errors.New("上游没有返回内容")
-	}
-	content := ai.RedactSecrets(suggestionContent(result.Choices[0].Message.Content), s.AI.PrivateValues(nil))
+	content = ai.RedactSecrets(content, s.AI.PrivateValues(nil))
 	title := ai.ParseTitle(content)
 	if title == "" {
 		return "", errors.New("上游没有返回有效标题")

@@ -597,7 +597,7 @@ func (m *Manager) buildImage(input map[string]any, prompt, action string, choice
 	if ratio != "auto" {
 		ratioNote = ratio
 	}
-	nativeText := prompt + referenceNote + "\n画面比例：" + ratioNote + "。联想等级：" + effort + "。生成 " + itoa(count) + " 张图片，不输出文字说明。"
+	nativeText := buildImagePrompt(prompt, referenceNote, ratioNote, "", effort, count, true)
 	var nativeContent any = nativeText
 	if len(referenceImages) > 0 {
 		parts := []any{map[string]any{"type": "text", "text": nativeText}}
@@ -619,7 +619,7 @@ func (m *Manager) buildImage(input map[string]any, prompt, action string, choice
 	}
 	size := imageDimensions(ratio, quality)
 	upstreamPayload := map[string]any{
-		"model": model, "prompt": prompt + referenceNote + "\n画面比例：" + ratio + "。画质：" + quality + "。联想等级：" + effort + "。",
+		"model": model, "prompt": buildImagePrompt(prompt, referenceNote, ratio, quality, effort, count, false),
 		"n": count, "response_format": "b64_json",
 	}
 	if size != "" {
@@ -673,6 +673,32 @@ func (m *Manager) buildImage(input map[string]any, prompt, action string, choice
 		req.Fallback = upstream
 	}
 	return req, nil
+}
+
+// buildImagePrompt 组装图片请求里给上游模型的描述文本。native 与 upstream
+// 两条路径共用同一份措辞，避免改提示词时只改到一处；上游的 images/generations
+// 接口不认识画幅与联想等级参数，因此这两项只写进 native 文本。
+func buildImagePrompt(prompt, referenceNote, ratio, quality, effort string, count int, native bool) string {
+	var out strings.Builder
+	out.WriteString(prompt)
+	out.WriteString(referenceNote)
+	out.WriteString("\n画面比例：")
+	out.WriteString(ratio)
+	out.WriteString("。")
+	if native {
+		out.WriteString("联想等级：")
+		out.WriteString(effort)
+		out.WriteString("。生成 ")
+		out.WriteString(itoa(count))
+		out.WriteString(" 张图片，不输出文字说明。")
+		return out.String()
+	}
+	out.WriteString("画质：")
+	out.WriteString(quality)
+	out.WriteString("。联想等级：")
+	out.WriteString(effort)
+	out.WriteString("。")
+	return out.String()
 }
 
 func (m *Manager) buildMusic(input map[string]any, prompt string, choice *models.Choice, price *pricing.Manager) (*GenerationRequest, error) {

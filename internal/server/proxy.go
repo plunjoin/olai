@@ -1,7 +1,6 @@
 package server
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -363,30 +362,14 @@ func (s *Server) handleProxy(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	base := strings.TrimRight(s.AI.Env("AI_API_BASE_URL"), "/")
+	gateway, err := s.AI.NewUpstream()
+	if err != nil {
+		refund()
+		s.proxyError(w, err, true, timeoutCtx, r)
+		return
+	}
 	send := func(target string, payload map[string]any) (*http.Response, error) {
-		var body io.Reader
-		if payload != nil {
-			encoded, err := json.Marshal(payload)
-			if err != nil {
-				return nil, err
-			}
-			body = bytes.NewReader(encoded)
-		}
-		request, err := http.NewRequestWithContext(timeoutCtx, r.Method, base+"/"+target, body)
-		if err != nil {
-			return nil, err
-		}
-		request.Header.Set("Authorization", "Bearer "+s.AI.Env("AI_API_KEY"))
-		request.Header.Set("Accept", "*/*")
-		request.Header.Set("User-Agent", "olai")
-		if payload != nil {
-			request.Header.Set("Content-Type", "application/json")
-		}
-		client := &http.Client{
-			CheckRedirect: func(req *http.Request, via []*http.Request) error { return http.ErrUseLastResponse },
-		}
-		return client.Do(request)
+		return gateway.Do(timeoutCtx, r.Method, target, payload, "*/*")
 	}
 	var payload map[string]any
 	if generation != nil {

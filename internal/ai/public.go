@@ -48,7 +48,6 @@ var (
 	videoContentRE  = regexp.MustCompile(`(?i)!\[[^\]]*\]\(([^)]+)\)|(?:https?://[^\s<>"')]+\.(?:mp4|webm|mov)(?:\?[^\s<>"')]*)?)|(?:data:video/[\w.+-]+;base64,[A-Za-z0-9+/=]+)`)
 	videoDataRE     = regexp.MustCompile(`(?i)^data:(video/[\w.+-]+);base64,(.+)$`)
 	httpPrefixRE    = regexp.MustCompile(`(?i)^https?://`)
-	audioMarkdownRE = regexp.MustCompile(`(?i)^https?://`)
 )
 
 func ExtractImagesFromContent(content string) []MediaOutput {
@@ -370,13 +369,31 @@ func redactLiterals(text string, secrets []string) string {
 		if value == "" {
 			continue
 		}
-		re, err := regexp.Compile(`(?i)` + regexp.QuoteMeta(value))
-		if err != nil {
+		re := literalPattern(value)
+		if re == nil {
 			continue
 		}
 		output = re.ReplaceAllString(output, "[已隐藏]")
 	}
 	return output
+}
+
+// literalCache 缓存每个密钥字面量编译好的正则。SSE 脱敏会对每个数据块逐条
+// 扫描密钥集合，若每次都重新编译，代价会随数据块数量线性放大。
+var literalCache sync.Map
+
+// literalPattern 返回忽略大小写的字面量匹配正则。密钥集合在同一进程内基本
+// 稳定，因此编译结果可以长期复用；编译失败（理论上不会出现）时返回 nil。
+func literalPattern(value string) *regexp.Regexp {
+	if cached, ok := literalCache.Load(value); ok {
+		return cached.(*regexp.Regexp)
+	}
+	re, err := regexp.Compile(`(?i)` + regexp.QuoteMeta(value))
+	if err != nil {
+		return nil
+	}
+	literalCache.Store(value, re)
+	return re
 }
 
 var (
@@ -406,7 +423,6 @@ var (
 	imageMimeRE   = regexp.MustCompile(`^image/`)
 	audioMimeRE   = regexp.MustCompile(`^audio/`)
 	videoMimeRE   = regexp.MustCompile(`^video/`)
-	validTaskMime = regexp.MustCompile(`^(?:image|audio|video)/`)
 )
 
 func safeMedia(value string, secrets []string) string {
@@ -643,7 +659,6 @@ func (s *sseSanitizer) run() {
 	}
 
 	for !finished {
-		before := emitted
 		line, err := buffered.ReadString('\n')
 		if len(line) > 0 {
 			line = strings.ReplaceAll(line, "\r\n", "\n")
@@ -685,7 +700,5 @@ func (s *sseSanitizer) run() {
 		// Keep reading metadata/partial events until there is public output;
 		// returning here is fine because we are in a goroutine and the pipe
 		// buffers writes.
-		_ = before
 	}
-	_ = validTaskMime
 }

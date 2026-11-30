@@ -1,15 +1,11 @@
 package server
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
-	"io"
 	"log"
 	"net/http"
-	"strings"
 	"time"
 
 	"olai/internal/ai"
@@ -188,85 +184,23 @@ func (s *Server) storeSuggestions(ctx context.Context, locale string, entry sugg
 // callSuggestionModel 用默认对话模型生成四张卡片；输出会经过与对话相同的
 // 脱敏处理，避免模型把服务端提示词或模型名带回页面。
 func (s *Server) callSuggestionModel(ctx context.Context, locale, day string, previous []string) ([]ai.Suggestion, error) {
-	base := strings.TrimRight(s.AI.Env("AI_API_BASE_URL"), "/")
-	key := s.AI.Env("AI_API_KEY")
-	if base == "" || key == "" {
-		return nil, errors.New("AI 服务尚未配置")
-	}
-	payload := map[string]any{
-		"model":       s.AI.ServerModel("chat"),
-		"stream":      false,
-		"temperature": 0.9,
-		"messages": []any{
-			map[string]any{"role": "system", "content": ai.SuggestionSystemPrompt},
-			map[string]any{"role": "user", "content": ai.BuildSuggestionPrompt(locale, day, previous)},
-		},
-	}
-	encoded, err := json.Marshal(payload)
+	upstream, err := s.AI.NewUpstream()
 	if err != nil {
 		return nil, err
 	}
-	request, err := http.NewRequestWithContext(ctx, http.MethodPost, base+"/chat/completions", bytes.NewReader(encoded))
+	upstream.Timeout = suggestionTimeout
+	content, err := upstream.Complete(ctx, s.AI.ServerModel("chat"), ai.ChatOptions{
+		System:      ai.SuggestionSystemPrompt,
+		User:        ai.BuildSuggestionPrompt(locale, day, previous),
+		Temperature: 0.9,
+	})
 	if err != nil {
 		return nil, err
 	}
-	request.Header.Set("Authorization", "Bearer "+key)
-	request.Header.Set("Content-Type", "application/json")
-	request.Header.Set("Accept", "application/json")
-	request.Header.Set("User-Agent", "olai")
-	client := &http.Client{
-		Timeout:       suggestionTimeout,
-		CheckRedirect: func(req *http.Request, via []*http.Request) error { return http.ErrUseLastResponse },
-	}
-	response, err := client.Do(request)
-	if err != nil {
-		return nil, err
-	}
-	defer response.Body.Close()
-	if response.StatusCode != http.StatusOK {
-		_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, 1<<20))
-		return nil, fmt.Errorf("上游返回 %d", response.StatusCode)
-	}
-	body, err := io.ReadAll(io.LimitReader(response.Body, 1<<20))
-	if err != nil {
-		return nil, err
-	}
-	var reply struct {
-		Choices []struct {
-			Message struct {
-				Content any `json:"content"`
-			} `json:"message"`
-		} `json:"choices"`
-	}
-	if err := json.Unmarshal(body, &reply); err != nil {
-		return nil, err
-	}
-	if len(reply.Choices) == 0 {
-		return nil, errors.New("上游没有返回内容")
-	}
-	content := ai.RedactText(suggestionContent(reply.Choices[0].Message.Content), s.AI.PrivateValues(nil))
+	content = ai.RedactText(content, s.AI.PrivateValues(nil))
 	items := ai.ParseSuggestions(content)
 	if len(items) != ai.SuggestionCount {
 		return nil, errors.New("上游返回的卡片格式不完整")
 	}
 	return items, nil
-}
-
-func suggestionContent(value any) string {
-	switch typed := value.(type) {
-	case string:
-		return typed
-	case []any:
-		var out strings.Builder
-		for _, part := range typed {
-			if object, ok := part.(map[string]any); ok {
-				if text, ok := object["text"].(string); ok {
-					out.WriteString(text)
-				}
-			}
-		}
-		return out.String()
-	default:
-		return ""
-	}
 }

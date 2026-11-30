@@ -1,12 +1,8 @@
 package server
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
-	"fmt"
-	"io"
 	"log"
 	"net/http"
 	"strings"
@@ -405,64 +401,19 @@ func (s *Server) handleMemoryExtract(w http.ResponseWriter, r *http.Request) {
 // callMemoryExtraction asks the default chat model for JSON memory candidates.
 // The reply is redacted with the same secret list as ordinary chat output.
 func (s *Server) callMemoryExtraction(ctx context.Context, existing []string, turns []ai.MemoryTurn) (string, error) {
-	base := strings.TrimRight(s.AI.Env("AI_API_BASE_URL"), "/")
-	key := s.AI.Env("AI_API_KEY")
-	if base == "" || key == "" {
-		return "", errors.New("AI 服务尚未配置")
-	}
-	payload := map[string]any{
-		"model":       s.AI.ServerModel("chat"),
-		"stream":      false,
-		"temperature": 0.2,
-		"max_tokens":  512,
-		"messages": []any{
-			map[string]any{"role": "system", "content": ai.MemoryExtractionSystemPrompt},
-			map[string]any{"role": "user", "content": ai.BuildMemoryExtractionPrompt(existing, turns)},
-		},
-	}
-	encoded, err := json.Marshal(payload)
+	upstream, err := s.AI.NewUpstream()
 	if err != nil {
 		return "", err
 	}
-	genCtx, cancel := context.WithTimeout(ctx, memoryExtractTimeout)
-	defer cancel()
-	request, err := http.NewRequestWithContext(genCtx, http.MethodPost, base+"/chat/completions", bytes.NewReader(encoded))
+	upstream.Timeout = memoryExtractTimeout
+	content, err := upstream.Complete(ctx, s.AI.ServerModel("chat"), ai.ChatOptions{
+		System:      ai.MemoryExtractionSystemPrompt,
+		User:        ai.BuildMemoryExtractionPrompt(existing, turns),
+		Temperature: 0.2,
+		MaxTokens:   512,
+	})
 	if err != nil {
 		return "", err
 	}
-	request.Header.Set("Authorization", "Bearer "+key)
-	request.Header.Set("Content-Type", "application/json")
-	request.Header.Set("Accept", "application/json")
-	request.Header.Set("User-Agent", "olai")
-	client := &http.Client{
-		Timeout:       memoryExtractTimeout,
-		CheckRedirect: func(req *http.Request, via []*http.Request) error { return http.ErrUseLastResponse },
-	}
-	response, err := client.Do(request)
-	if err != nil {
-		return "", err
-	}
-	defer response.Body.Close()
-	if response.StatusCode != http.StatusOK {
-		_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, 1<<20))
-		return "", fmt.Errorf("上游返回 %d", response.StatusCode)
-	}
-	body, err := io.ReadAll(io.LimitReader(response.Body, 1<<20))
-	if err != nil {
-		return "", err
-	}
-	var reply struct {
-		Choices []struct {
-			Message struct {
-				Content any `json:"content"`
-			} `json:"message"`
-		} `json:"choices"`
-	}
-	if err := json.Unmarshal(body, &reply); err != nil {
-		return "", err
-	}
-	if len(reply.Choices) == 0 {
-		return "", errors.New("上游没有返回内容")
-	}
-	return ai.RedactText(suggestionContent(reply.Choices[0].Message.Content), s.AI.PrivateValues(nil)), nil
+	return ai.RedactText(content, s.AI.PrivateValues(nil)), nil
 }
