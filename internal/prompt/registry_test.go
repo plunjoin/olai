@@ -21,7 +21,7 @@ func TestTemplatesKeepHistoricalText(t *testing.T) {
 		"media.image.upstream":  "{{prompt}}{{referenceNote}}\n画面比例：{{ratio}}画质：{{quality}}。联想等级：{{effort}}。",
 		"media.image.reference": "\n请将所附参考图作为画面主体、构图或风格的参考。",
 		"media.video.chat":      "请根据以下描述生成视频，返回生成的视频文件或视频链接。\n{{prompt}}\n目标时长：{{seconds}} 秒。\n画面比例：{{ratio}}。\n目标画质：{{resolution}}。\n创意丰富程度：{{effort}}。",
-		"media.video.task":      "{{prefix}}{{prompt}}\n创意丰富程度：{{effort}}。",
+		"media.video.task":      "{{prompt}}\n创意丰富程度：{{effort}}。",
 		"media.music.chat":      "{{prompt}}{{duration}}\nReturn the generated audio.",
 	}
 	for id, text := range want {
@@ -39,7 +39,7 @@ func TestRenderSubstitutesKnownPlaceholdersOnly(t *testing.T) {
 	}
 	// A placeholder without a value stays visible so a missed field fails a test
 	// instead of silently sending an empty slot upstream.
-	if missing := Render("media.video.task", map[string]string{"prefix": ""}); !strings.Contains(missing, "{{prompt}}") {
+	if missing := Render("media.video.task", map[string]string{}); !strings.Contains(missing, "{{prompt}}") {
 		t.Fatalf("missing placeholder was dropped: %q", missing)
 	}
 }
