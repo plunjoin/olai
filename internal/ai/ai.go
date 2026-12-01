@@ -53,12 +53,21 @@ func (m *Manager) Ready() bool {
 	return m.Settings.Get("AI_API_KEY") != "" && m.Settings.Get("AI_API_BASE_URL") != ""
 }
 
+// VideoMode picks the upstream route for a video model.
+//
+// web2api keeps the two video protocols apart. AI Studio's Omni models
+// (gemini-omni-*) return the clip inline from /v1/chat/completions, with the
+// resolution as a top-level field. Everything else — AI Studio Veo and every
+// Flow model, including Flow's own omni-1.x-flash — is a long task on
+// /v1/videos. A model name merely containing "omni" is not enough to choose:
+// Flow's omni-1.1-flash is a task model, so only the gemini-omni- prefix stays
+// on the chat route, and AI_VIDEO_OMNI_ASYNC moves those onto the task route.
 func (m *Manager) VideoMode(model string) string {
-	lower := strings.ToLower(model)
-	if strings.HasPrefix(lower, "veo-") || strings.HasPrefix(lower, "veo.") || m.Settings.Get("AI_VIDEO_OMNI_ASYNC") == "true" {
-		return "task"
+	lower := strings.ToLower(strings.TrimSpace(model))
+	if strings.HasPrefix(lower, "gemini-omni") && m.Settings.Get("AI_VIDEO_OMNI_ASYNC") != "true" {
+		return "chat"
 	}
-	return "chat"
+	return "task"
 }
 
 func (m *Manager) taskKey() []byte {
