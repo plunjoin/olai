@@ -160,8 +160,68 @@ rollback() {
     log "Previous image also failed its health check. Manual intervention is required."
     return 1
   fi
+  # A rolled-back container is healthy but runs the old build, so the
+  # version check would fail on purpose. Confirm the image only.
+  if ! confirm_image "$old_image"; then
+    log "Rollback started, but the container is not running $old_image."
+    return 1
+  fi
   printf '%s\n' "$old_image" > .deploy/current-image
   log "Rollback succeeded; the previous image is running."
+  return 0
+}
+
+# Image references compare literally: a digest or registry alias that points
+# at the same image is treated as different, so the recorded reference is the
+# one the next rollback reuses.
+confirm_image() {
+  local expected="$1"
+  local running=""
+  running="$(docker inspect --format '{{.Config.Image}}' "$CONTAINER" 2>/dev/null || true)"
+  if [[ "$running" != "$expected" ]]; then
+    log "Container '$CONTAINER' runs '${running:-nothing}', expected '$expected'."
+    return 1
+  fi
+  log "Container is running $running"
+}
+
+# The version shown in the admin panel is compiled into the binary, so the
+# only way to know the new build is the one serving is to ask it. The image
+# tag is the version, e.g. a :1.7.7 image must report 1.7.7.
+confirm_version() {
+  local expected="${1##*:}"
+  if [[ -z "$expected" || "$expected" == "$1" ]]; then
+    log "Image '$1' has no tag, so the reported version cannot be checked."
+    return 1
+  fi
+  local port=""
+  port="$(docker inspect --format '{{range $p, $_ := .NetworkSettings.Ports}}{{if eq $p "4321/tcp"}}{{(index $_ 0).HostPort}}{{end}}{{end}}' "$CONTAINER" 2>/dev/null || true)"
+  if [[ -z "$port" ]]; then
+    log "Container '$CONTAINER' publishes no host port for 4321/tcp."
+    return 1
+  fi
+
+  local reported=""
+  local attempt
+  for attempt in 1 2 3 4 5; do
+    reported="$(wget -qO- "http://127.0.0.1:${port}/api/version" 2>/dev/null || true)"
+    if [[ -n "$reported" ]]; then
+      break
+    fi
+    sleep 2
+  done
+  if [[ -z "$reported" ]]; then
+    log "The container is healthy but /api/version on port ${port} did not answer."
+    return 1
+  fi
+
+  local version=""
+  version="$(printf '%s' "$reported" | sed -n 's/.*"server"[[:space:]]*:[[:space:]]*{[[:space:]]*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p')"
+  if [[ "$version" != "$expected" ]]; then
+    log "Running build reports version '${version:-nothing}', expected '$expected'."
+    return 1
+  fi
+  log "Running build reports version $version"
   return 0
 }
 
@@ -175,6 +235,15 @@ fi
 log "Waiting for the container health check (up to 180s)"
 if ! wait_for_health 180; then
   rollback "new image did not become healthy" || true
+  exit 1
+fi
+
+if ! confirm_image "$new_image"; then
+  rollback "the new container is not running $new_image" || true
+  exit 1
+fi
+if ! confirm_version "$new_image"; then
+  rollback "the running build does not report the deployed version" || true
   exit 1
 fi
 

@@ -97,9 +97,15 @@ jobs:
           key: ${{ env.DEPLOY_SSH_KEY }}
           port: ${{ env.DEPLOY_PORT || 22 }}
           command_timeout: 15m
-          script_stop: true
           envs: VERSION_TAG,OLAI_IMAGE,DEPLOY_PATH,GHCR_USERNAME,GHCR_READ_TOKEN
+          # One shell line plus a quoted heredoc, so the whole script runs
+          # under bash regardless of the server's login shell. script_stop
+          # splits the script on newlines and appends an exit check after
+          # every line, which breaks the heredoc and the if block and lets a
+          # failed deploy report success. The deploy script checks its own
+          # result and exits non-zero on failure.
           script: |
+            bash -seuo pipefail <<'DEPLOY'
             set -Eeuo pipefail
             cd "$DEPLOY_PATH"
             git fetch origin --tags --force
@@ -109,6 +115,7 @@ jobs:
             fi
             bash scripts/deploy-docker.sh "$OLAI_IMAGE"
             echo "Deployment finished: $OLAI_IMAGE"
+            DEPLOY
 
       - name: Write summary
         shell: bash
