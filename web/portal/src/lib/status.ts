@@ -3,6 +3,7 @@ export interface StatusState {
   imageMode: string;
   audioMode: string;
   videoMode: 'chat' | 'task';
+  videoModeForModel?: Record<string, 'chat' | 'task'>;
   shortFilm: boolean;
   githubLogin: boolean;
   googleLogin: boolean;
@@ -17,6 +18,7 @@ export const DEFAULT_STATUS: StatusState = {
   imageMode: 'auto',
   audioMode: 'auto',
   videoMode: 'chat',
+  videoModeForModel: {},
   shortFilm: false,
   githubLogin: false,
   googleLogin: false,
@@ -30,11 +32,18 @@ export function loadStatus(): Promise<StatusState> {
       .then(async response => {
         if (!response.ok) throw new Error('status');
         const body = await response.json();
+        const videoModeForModel: Record<string, 'chat' | 'task'> = {};
+        if (body.videoModeForModel && typeof body.videoModeForModel === 'object') {
+          for (const [id, mode] of Object.entries(body.videoModeForModel)) {
+            if (mode === 'task' || mode === 'chat') videoModeForModel[id] = mode;
+          }
+        }
         cached = {
           ready: body.ready === true,
           imageMode: typeof body.imageMode === 'string' && body.imageMode ? body.imageMode : 'auto',
           audioMode: typeof body.audioMode === 'string' && body.audioMode ? body.audioMode : 'auto',
           videoMode: body.videoMode === 'task' ? 'task' : 'chat',
+          videoModeForModel,
           shortFilm: body.shortFilm === true,
           githubLogin: body.githubLogin === true,
           googleLogin: body.googleLogin === true,

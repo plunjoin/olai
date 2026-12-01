@@ -82,6 +82,9 @@ export async function generate(kind: MediaKind, prompt: string, options: Record<
   // Record the public alias of the selected model up front; the server replaces
   // or fills it from the response header, including for the default model.
   const selectedModel = modelId ? modelCatalog.value.find(model => model.id === modelId) : undefined;
+  const videoMode: 'chat' | 'task' = modelId
+    ? status.value.videoModeForModel?.[modelId] || (selectedModel?.kind === 'video' ? status.value.videoMode : 'task')
+    : status.value.videoMode;
   const modelLabel = (selectedModel?.name || '').trim().slice(0, 80);
   const asset: Asset = {
     id: retry?.id || uid(), kind, prompt, options, createdAt: Date.now(), status: 'pending',
@@ -113,7 +116,7 @@ export async function generate(kind: MediaKind, prompt: string, options: Record<
     if (!asset.title && !(kind === 'music' && asset.song?.title?.trim())) void autoTitleWork(asset);
     let response: Response;
     if (kind === 'video') {
-      response = await generateVideo({ prompt, options, mode: status.value.videoMode, context: modelContext, ...(referenceImages?.length && status.value.videoMode === 'task' ? { inputImage: referenceImages[0] } : {}) });
+      response = await generateVideo({ prompt, options, mode: videoMode, context: modelContext, ...(referenceImages?.length && videoMode === 'task' ? { inputImage: referenceImages[0] } : {}) });
     } else if (kind === 'image') {
       // A revision carries the previous image as the first reference so the new
       // instruction edits it instead of starting over.
@@ -152,7 +155,7 @@ export async function generate(kind: MediaKind, prompt: string, options: Record<
     if (contentType.includes('json')) {
       const json = await response.json();
       if (kind === 'video' && json.status === 'failed') throw new Error(json.errors?.[0]?.message || t('视频生成失败，请重试。'));
-      if (kind === 'video' && status.value.videoMode === 'task') {
+      if (kind === 'video' && videoMode === 'task') {
         if (typeof json.id !== 'string' || !json.id || !['queued', 'pending', 'in_progress', 'processing', 'completed'].includes(json.status)) throw new Error(t('暂未收到视频任务，请重试或检查服务连接。'));
         const task = { ...asset, remoteId: json.id };
         await saveAsset(task);

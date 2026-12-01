@@ -22,15 +22,28 @@ var (
 func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 	// Public, non-secret capability flags let the SPA render the same entry
 	// gates the previous server-rendered pages applied.
+	videoModes := map[string]string{}
+	if catalog, err := s.Models.PublicCatalog(r.Context()); err == nil {
+		for _, model := range catalog.Models {
+			if model.Kind != "video" {
+				continue
+			}
+			videoModes[model.ID] = s.AI.VideoMode(s.AI.ServerModel("video"))
+			if choice, resolveErr := s.Models.Resolve(r.Context(), model.ID, "video"); resolveErr == nil && choice != nil {
+				videoModes[model.ID] = s.AI.VideoMode(choice.UpstreamID)
+			}
+		}
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"ready":        s.AI.Ready(),
-		"imageMode":    s.Settings.Get("AI_IMAGE_API_MODE"),
-		"audioMode":    s.Settings.Get("AI_AUDIO_API_MODE"),
-		"videoMode":    s.AI.VideoMode(s.AI.ServerModel("video")),
-		"shortFilm":    s.Settings.Get("AI_SHORT_FILM") == "true",
-		"githubLogin":  s.githubLoginEnabled(),
-		"googleLogin":  s.googleLoginEnabled(),
-		"mediaStorage": s.mediaStorage(),
+		"ready":             s.AI.Ready(),
+		"imageMode":         s.Settings.Get("AI_IMAGE_API_MODE"),
+		"audioMode":         s.Settings.Get("AI_AUDIO_API_MODE"),
+		"videoMode":         s.AI.VideoMode(s.AI.ServerModel("video")),
+		"videoModeForModel": videoModes,
+		"shortFilm":         s.Settings.Get("AI_SHORT_FILM") == "true",
+		"githubLogin":       s.githubLoginEnabled(),
+		"googleLogin":       s.googleLoginEnabled(),
+		"mediaStorage":      s.mediaStorage(),
 	})
 }
 

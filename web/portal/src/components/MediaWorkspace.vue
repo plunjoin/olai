@@ -276,8 +276,11 @@ watch(qualityOptions, options => {
 const thinking = ref(props.kind === 'video' ? 'high' : 'medium');
 const imageCount = ref(1);
 const duration = ref(4);
-const minimumDuration = computed(() => status.value.videoMode === 'task' ? 4 : 3);
-const maximumDuration = computed(() => status.value.videoMode === 'task' ? 8 : 10);
+const videoMode = computed(() => props.kind !== 'video'
+  ? status.value.videoMode
+  : status.value.videoModeForModel?.[selectedModel.value] || status.value.videoMode);
+const minimumDuration = computed(() => videoMode.value === 'task' ? 4 : 3);
+const maximumDuration = computed(() => videoMode.value === 'task' ? 8 : 10);
 const mode = ref<'inspiration' | 'composer'>('inspiration');
 const song = ref<SongDraft>(newSong());
 const generateCover = ref(false);
@@ -520,9 +523,9 @@ async function create(context?: CreationContext): Promise<boolean> {
         ? { aspect_ratio, image_size: quality.value, reasoning_effort: thinking.value, n: imageCount.value }
         : { aspect_ratio, seconds: duration.value, resolution: quality.value, reasoning_effort: thinking.value };
       if (modelId) options.modelId = modelId;
-      let images: Blob[] = props.kind === 'video' && status.value.videoMode !== 'task' ? [] : referenceImages.value;
+      let images: Blob[] = props.kind === 'video' && videoMode.value !== 'task' ? [] : referenceImages.value;
       // Keep the previous video's first frame as the reference for a task-mode revision.
-      if (props.kind === 'video' && revision && status.value.videoMode === 'task' && !images.length) {
+      if (props.kind === 'video' && revision && videoMode.value === 'task' && !images.length) {
         const cover = await coverBlob(revision.coverUrl);
         if (cover) images = [cover];
       }

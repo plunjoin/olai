@@ -324,10 +324,7 @@ export async function generateVideo({ prompt, options, signal, inputImage, exten
 }): Promise<Response> {
   let inputReference: string | undefined;
   if (inputImage) {
-    const bytes = new Uint8Array(await inputImage.arrayBuffer());
-    let binary = '';
-    for (let i = 0; i < bytes.length; i += 32768) binary += String.fromCharCode(...bytes.subarray(i, i + 32768));
-    inputReference = btoa(binary);
+    inputReference = await imageDataURL(inputImage);
   }
   return request('generate/video', { method: 'POST', signal, body: JSON.stringify({ prompt, options, inputReference, extendFrom, ...context }) });
 }
