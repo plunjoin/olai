@@ -11,6 +11,10 @@ import (
 	"olai/internal/prompt"
 )
 
+// videoReferencePattern matches what /v1/videos accepts in image_urls: a data
+// URI or an http(s) URL. A bare base64 blob is not a documented value.
+var videoReferencePattern = regexp.MustCompile(`(?i)^(?:data:image/(?:png|jpe?g|webp|gif);base64,[A-Za-z0-9+/]+={0,2}|https?://\S+)$`)
+
 func (m *Manager) buildMedia(kind string, input map[string]any, choice *models.Choice, price *pricing.Manager) (*GenerationRequest, error) {
 	promptText, err := text(input["prompt"], 100000)
 	if err != nil {
@@ -379,52 +383,39 @@ func (m *Manager) buildVideo(input map[string]any, promptText string, choice *mo
 			"stream": false, "resolution": resolution,
 		}}, nil
 	}
-	sizes := map[string][2]int{"360p": {640, 360}, "720p": {1280, 720}, "1080p": {1920, 1080}, "4k": {3840, 2160}}
-	size := sizes[resolution]
-	width, height := size[0], size[1]
-	if ratio == "9:16" {
-		width, height = height, width
-	}
-	prefix := ""
-	if input["extendFrom"] != nil {
-		prefix = "Extend this video. "
-	}
-	payload := map[string]any{
-		"model": model, "prompt": prompt.Render("media.video.task", map[string]string{"prefix": prefix, "prompt": promptText, "effort": effort}),
-		"size": itoa(width) + "x" + itoa(height),
-	}
-	lowerModel := strings.ToLower(model)
-	if strings.HasPrefix(lowerModel, "veo-") || strings.HasPrefix(lowerModel, "veo.") {
-		seconds := 4.0
-		if resolution == "4k" {
-			seconds = 8
-		} else if value, err := number(options["seconds"], 4, 4, 8); err == nil {
-			seconds = value
-		} else {
-			return nil, err
-		}
-		if seconds != math.Trunc(seconds) {
-			return nil, invalid()
-		}
-		payload["seconds"] = int(seconds)
-	}
-	if input["inputReference"] != nil {
-		image, err := text(input["inputReference"], 20*1024*1024)
-		if err != nil || !regexp.MustCompile(`^[A-Za-z0-9+/]+={0,2}$`).MatchString(image) {
-			return nil, invalid()
-		}
-		payload["input_reference"] = image
-	}
-	secondsSource := options["seconds"]
-	if payload["seconds"] != nil {
-		secondsSource = payload["seconds"]
-	}
-	if value, ok := secondsSource.(int); ok {
-		secondsSource = float64(value)
-	}
-	seconds, err := number(secondsSource, 4, 1, 60)
+	// /v1/videos takes the resolution tier itself ("720p", "4k"). Pixel sizes
+	// such as "1280x720" are not a documented value and get ignored, so the
+	// clip would come back at the model's default resolution. Orientation
+	// travels separately as aspect_ratio.
+	seconds, err := number(options["seconds"], 4, 3, 15)
 	if err != nil {
 		return nil, err
+	}
+	if seconds != math.Trunc(seconds) {
+		return nil, invalid()
+	}
+	// AI Studio's veo-3.1-fast-generate-preview rejects 4k at 4 seconds
+	// ("4k is not supported for a duration of 4 seconds") and accepts it at 8.
+	// Only that model has the constraint documented.
+	if resolution == "4k" && strings.Contains(strings.ToLower(model), "veo-3.1-fast-generate") && seconds < 8 {
+		seconds = 8
+	}
+	payload := map[string]any{
+		"model":        model,
+		"prompt":       prompt.Render("media.video.task", map[string]string{"prompt": promptText, "effort": effort}),
+		"seconds":      int(seconds),
+		"aspect_ratio": ratio,
+		"size":         resolution,
+	}
+	// Reference frames belong to Flow's image-to-video models and travel as
+	// image_urls (a data URI or an http URL). The old input_reference field is
+	// not part of the video schema, so the frame was silently dropped.
+	if input["inputReference"] != nil {
+		image, err := text(input["inputReference"], 20*1024*1024)
+		if err != nil || !videoReferencePattern.MatchString(image) {
+			return nil, invalid()
+		}
+		payload["image_urls"] = []string{image}
 	}
 	return &GenerationRequest{Kind: "video", Points: pointsFor(seconds), Path: "videos", Payload: payload}, nil
 }
