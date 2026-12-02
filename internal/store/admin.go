@@ -93,7 +93,7 @@ func (d *DB) AdminOAuthAccounts(ctx context.Context, userID string) ([]AdminOAut
 		return nil, err
 	}
 	defer rows.Close()
-	var out []AdminOAuthRow
+	out := make([]AdminOAuthRow, 0)
 	for rows.Next() {
 		var row AdminOAuthRow
 		if err := rows.Scan(&row.Provider, &row.CreatedAt); err != nil {
@@ -124,7 +124,7 @@ func (d *DB) AdminInvitesFor(ctx context.Context, userID string, limit int) ([]I
 		return nil, err
 	}
 	defer rows.Close()
-	var out []Invite
+	out := make([]Invite, 0)
 	for rows.Next() {
 		var item Invite
 		var rewarded sql.NullInt64
