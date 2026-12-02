@@ -280,7 +280,7 @@ func MediaOutputs(value any, kind string) []MediaOutput {
 		if text, ok := row.(string); ok {
 			item.URL = text
 		} else {
-			item.URL = firstString(mapValue(row, "url"), mapValue(row, "video_url"), mapValue(row, "audio_url"), mapValue(row, "image_url"), mapValue(mapValue(row, "audio"), "url"))
+			item.URL = firstString(mapValue(row, "url"), mapValue(row, "video_url"), mapValue(row, "audio_url"), mapValue(row, "wav_url"), mapValue(row, "image_url"), mapValue(mapValue(row, "audio"), "url"))
 			item.Base64 = firstString(mapValue(row, "b64_json"), mapValue(row, "video_base64"), mapValue(row, "audio_base64"), mapValue(mapValue(row, "audio"), "data"))
 			item.Mime = stringValue(mapValue(row, "mime_type"))
 		}
@@ -291,7 +291,7 @@ func MediaOutputs(value any, kind string) []MediaOutput {
 			case "video":
 				item.Mime = "video/mp4"
 			default:
-				item.Mime = "audio/mpeg"
+				item.Mime = mimeFromMediaURL(item.URL)
 			}
 		}
 		if item.URL != "" || item.Base64 != "" {
@@ -299,6 +299,27 @@ func MediaOutputs(value any, kind string) []MediaOutput {
 		}
 	}
 	return out
+}
+
+// mimeFromMediaURL recovers the container from a Flow Music clip address. The
+// gateway's audio_url is m4a (audio/mp4) and its wav_url is lossless WAV;
+// guessing audio/mpeg would make the browser reject the file.
+func mimeFromMediaURL(link string) string {
+	path := strings.ToLower(strings.SplitN(link, "?", 2)[0])
+	switch {
+	case strings.HasSuffix(path, ".m4a") || strings.HasSuffix(path, ".mp4"):
+		return "audio/mp4"
+	case strings.HasSuffix(path, ".wav"):
+		return "audio/wav"
+	case strings.HasSuffix(path, ".aac"):
+		return "audio/aac"
+	case strings.HasSuffix(path, ".flac"):
+		return "audio/flac"
+	case strings.HasSuffix(path, ".ogg"):
+		return "audio/ogg"
+	default:
+		return "audio/mpeg"
+	}
 }
 
 func firstString(values ...any) string {

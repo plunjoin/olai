@@ -79,7 +79,7 @@ var Defs = []Def{
 	{Key: "AI_MUSIC_MODEL", Group: "AI 服务", Label: "音乐模型", Type: TypeText, Default: "", Max: intp(200), Help: AI_MODEL_HELP},
 	{Key: "AI_OPTIMIZE_MODEL", Group: "AI 服务", Label: "提示词优化模型", Type: TypeText, Default: "", Max: intp(200), Help: AI_MODEL_HELP},
 	{Key: "AI_IMAGE_API_MODE", Group: "AI 服务", Label: "图片接口模式", Type: TypeEnum, Default: "auto", Choices: []string{"auto", "native", "upstream", "interactions"}},
-	{Key: "AI_AUDIO_API_MODE", Group: "AI 服务", Label: "音乐接口模式", Type: TypeEnum, Default: "auto", Choices: []string{"auto", "upstream"}},
+	{Key: "AI_AUDIO_API_MODE", Group: "AI 服务", Label: "音乐接口模式", Type: TypeEnum, Default: "auto", Choices: []string{"auto", "upstream"}, Help: "已停用：音乐固定走 music/generations，此项只保留已存配置，不再影响请求。"},
 	{Key: "AI_SHORT_FILM", Group: "AI 服务", Label: "开放短片工坊", Type: TypeBool, Default: "false"},
 	{Key: "AI_VIDEO_OMNI_ASYNC", Group: "AI 服务", Label: "Omni 异步视频", Type: TypeBool, Default: "false", Restart: true, Help: "前端在构建时读取，修改后需要重新构建前端。"},
 

@@ -106,7 +106,7 @@ export async function generate(kind: MediaKind, prompt: string, options: Record<
       asset.coverStatus = options.generate_cover === 1 ? 'pending' : undefined;
       asset.lyrics = songLyrics(asset.song);
       const lines = sungLines(asset.song);
-      asset.lrc = lines ? generateLrcFromPrompt(lines, Number(options.duration) || 120, asset.song.title || t('未命名歌曲')) : undefined;
+      asset.lrc = lines ? generateLrcFromPrompt(lines, Number(options.duration) || 60, asset.song.title || t('未命名歌曲')) : undefined;
       asset.lrcSource = lines ? 'estimated' : undefined;
       await saveAsset(asset);
     }
@@ -140,9 +140,6 @@ export async function generate(kind: MediaKind, prompt: string, options: Record<
         prompt,
         duration: options.duration !== undefined ? Number(options.duration) : undefined,
         song: asset.song,
-        voice: typeof options.voice === 'string' ? options.voice : 'alloy',
-        speed: typeof options.speed === 'number' ? options.speed : 1.0,
-        responseFormat: typeof options.response_format === 'string' ? options.response_format : 'mp3',
         context: modelContext,
       });
     }

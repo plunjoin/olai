@@ -265,25 +265,26 @@ func (m *Manager) buildImage(input map[string]any, promptText, action string, ch
 	}
 	return req, nil
 }
+
+// buildMusic targets POST /v1/music/generations (Flow Music / Lyria). The
+// gateway reads prompt as the sound description, lyrics as the sung text and
+// instrumental as the vocal switch; a chat completion or a speech request is
+// not a documented way to reach these models.
 func (m *Manager) buildMusic(input map[string]any, promptText string, choice *models.Choice, price *pricing.Manager) (*GenerationRequest, error) {
+	var song *Song
 	if input["song"] != nil {
 		encoded, err := json.Marshal(input["song"])
 		if err != nil {
 			return nil, invalid()
 		}
-		song, err := ParseSong(string(encoded))
+		song, err = ParseSong(string(encoded))
 		if err != nil {
 			return nil, &InputError{Message: err.Error()}
 		}
-		promptText = SongPrompt(song)
 	}
-	seconds, err := number(input["duration"], 120, 1, 600)
+	seconds, err := number(input["duration"], 60, 1, 600)
 	if err != nil {
 		return nil, err
-	}
-	duration := ""
-	if input["duration"] != nil {
-		duration = "\nTarget duration: " + itoa(int(seconds)) + " seconds."
 	}
 	var selected *models.Choice
 	if choice != nil && choice.Kind == models.KindMusic {
@@ -297,28 +298,32 @@ func (m *Manager) buildMusic(input map[string]any, promptText string, choice *mo
 	if selected != nil {
 		points = models.Points(*selected, models.PointOptions{Seconds: seconds}, price)
 	}
-	if m.Settings.Get("AI_AUDIO_API_MODE") == "upstream" {
-		voice := "alloy"
-		if input["voice"] != nil {
-			if voice, err = text(input["voice"], 100); err != nil {
-				return nil, err
+	payload := map[string]any{
+		"model": model, "prompt": strings.TrimSpace(promptText), "duration": int(seconds),
+	}
+	if song != nil {
+		style := strings.TrimSpace(song.Style)
+		if style == "" {
+			style = strings.TrimSpace(promptText)
+		}
+		if style == "" {
+			return nil, invalid()
+		}
+		payload["prompt"] = style
+		payload["instrumental"] = song.Instrumental
+		if title := strings.TrimSpace(song.Title); title != "" {
+			payload["title"] = title
+		}
+		if !song.Instrumental {
+			if lyrics := strings.TrimSpace(songLyrics(song)); lyrics != "" {
+				payload["lyrics"] = lyrics
 			}
 		}
-		speed, err := number(input["speed"], 1, 0.25, 4)
-		if err != nil {
-			return nil, err
-		}
-		format, err := pick(input["responseFormat"], []string{"mp3", "wav", "opus", "aac", "flac", "pcm"}, "mp3")
-		if err != nil {
-			return nil, err
-		}
-		return &GenerationRequest{Kind: "music", Points: points, Path: "audio/speech", Payload: map[string]any{
-			"model": model, "input": promptText, "voice": voice, "speed": speed, "response_format": format,
-		}}, nil
 	}
-	return &GenerationRequest{Kind: "music", Points: points, Path: "chat/completions", Payload: map[string]any{
-		"model": model, "messages": []any{map[string]any{"role": "user", "content": prompt.Render("media.music.chat", map[string]string{"prompt": promptText, "duration": duration})}}, "stream": false,
-	}}, nil
+	if strings.TrimSpace(payload["prompt"].(string)) == "" {
+		return nil, invalid()
+	}
+	return &GenerationRequest{Kind: "music", Points: points, Path: "music/generations", Payload: payload}, nil
 }
 
 func (m *Manager) buildVideo(input map[string]any, promptText string, choice *models.Choice, price *pricing.Manager) (*GenerationRequest, error) {

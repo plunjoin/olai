@@ -38,6 +38,12 @@ func isMP3(data []byte) bool {
 	return len(data) >= 2 && data[0] == 0xff && data[1]&0xe0 == 0xe0
 }
 
+// isMP4 reports an ISO base-media file (m4a/mp4). Flow Music clips are AAC in an
+// m4a box; storage often labels them application/octet-stream or video/mp4.
+func isMP4(data []byte) bool {
+	return len(data) >= 8 && string(data[4:8]) == "ftyp"
+}
+
 var pcmRateRE = regexp.MustCompile(`(?i)rate[=:]\s*(\d+)`)
 
 func wrapPCM(mime string, data []byte) ([]byte, string) {
@@ -68,8 +74,8 @@ func wrapPCM(mime string, data []byte) ([]byte, string) {
 	return append(header, data...), "audio/wav"
 }
 
-// NormalizeAudio converts raw PCM into WAV and keeps real RIFF/MP3 containers,
-// matching what the browser-side generated-media wrapper used to do.
+// NormalizeAudio converts raw PCM into WAV and keeps real RIFF, MP3 and m4a
+// containers, matching what the browser-side generated-media wrapper used to do.
 func NormalizeAudio(data []byte, mime string) ([]byte, string) {
 	return normalizeAudioBytes(data, mime)
 }
@@ -87,6 +93,9 @@ func normalizeAudioBytes(data []byte, mime string) ([]byte, string) {
 	}
 	if isMP3(data) {
 		return data, "audio/mpeg"
+	}
+	if isMP4(data) {
+		return data, "audio/mp4"
 	}
 	switch {
 	case strings.HasPrefix(lower, "image/"):

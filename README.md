@@ -410,8 +410,8 @@ GET /api/app/update?platform=ios&version=1.2.3
 | `AI_VIDEO_OMNI_ASYNC` | `false` | Omni 是否走异步任务接口（需 web2api v0.3.1+），false 时走同步聊天接口 |
 | `AI_VIDEO_EXTEND_MAX_SECONDS` | `30` | 连续长镜头模式最大时长（20-40 秒，需 Omni 异步模式） |
 | `AI_SHORT_FILM` | `false` | 短片工坊（视频工作流）封闭内测开关；关闭时隐藏侧边栏入口、`/workflow` 与 `#workflow` 回落到 AI 对话，`/api/records/workflows` 返回 404 |
-| `AI_MUSIC_MODEL` | `lyria-3.5` | 音乐引擎在网关中的实际别名；通过 chat 接口返回音频 |
-| `AI_AUDIO_API_MODE` | `auto` | 服务端音频接口模式；不接受浏览器覆盖 |
+| `AI_MUSIC_MODEL` | `flowmusic-lyria-3.5` | 音乐引擎在网关中的实际别名；通过 `POST /v1/music/generations` 生成，留空使用该默认值 |
+| `AI_AUDIO_API_MODE` | `auto` | 旧版音乐接口模式，仅保留已存配置；音乐固定走 `music/generations`，不再按它分流 |
 | `GUEST_DAILY_GENERATION_LIMIT` | `1` | 每个游客 IP、每种生成类型的每日次数 |
 | `USER_DAILY_GENERATION_LIMIT` | `15` | 每个登录账号、每种生成类型的每日次数 |
 | `GUEST_DAILY_CHAT_LIMIT` | `100` | 每个游客 IP 每天可发送的对话条数，0 停用对话 |
@@ -714,7 +714,7 @@ proxy_set_header X-Forwarded-Proto $scheme;
 - **对话**：`gemini-3.5-flash` 或 `gemini-flash-latest` 通过 /v1/chat/completions
 - **图片**：`gemini-3.1-flash-image` 通过 /v1/chat/completions，响应中包含 Markdown 格式的 Base64 图片，支持 `image_size: 1K/2K/4K` 和 `max_tokens >= 2048`
 - **视频**：`gemini-omni-1.1-flash`（默认）通过 /v1/chat/completions，顶层 `resolution: 720p|1080p|4k` 参数，响应中包含 Markdown 格式的 Base64 视频；`veo-*` 模型通过 /v1/videos 异步任务接口
-- **音乐**：`lyria-3.5`（约 180 秒）、`lyria-3-pro-preview`（约 180 秒）、`lyria-3-clip-preview`（约 30 秒）通过 /v1/chat/completions，响应中包含 Markdown 格式的 MP3 音频 `![media](data:audio/mpeg;base64,...)`
+- **音乐**：`flowmusic-lyria-3.5`（Lyria 3.5，默认）、`flowmusic-lyria-3-pro`（Lyria 3 Pro）通过 `POST /v1/music/generations`，一次返回 A / B 两个版本的 m4a（`audio/mp4`）与 WAV 地址；上游不提供 mp3
 
 <details>
 <summary><strong>图片生成：chat/completions 接口</strong></summary>
@@ -754,18 +754,19 @@ Omni 与 Veo 两种路由共用视频生成额度。上游视频服务返回 HTM
 </details>
 
 <details>
-<summary><strong>音乐生成：chat/completions 接口</strong></summary>
+<summary><strong>音乐生成：music/generations 接口</strong></summary>
 
-音乐使用 `POST /v1/chat/completions` 非流式 JSON，发送 `model`、`messages`、`stream: false`。
+音乐使用 `POST /v1/music/generations`，发送 `model`、`prompt`、`duration`，有歌词时再发送 `lyrics` 与 `instrumental`。请求会等到两个版本都生成完才返回，一首歌通常要 1～3 分钟，服务端给这条请求留了 6 分钟。
 
 支持的模型：
-- `lyria-3.5`（约 180 秒）
-- `lyria-3-pro-preview`（约 180 秒）
-- `lyria-3-clip-preview`（约 30 秒）
+- `flowmusic-lyria-3.5`（Lyria 3.5，默认旗舰）
+- `flowmusic-lyria-3-pro`（Lyria 3 Pro）
 
-响应的 `choices[].message.content` 包含 Markdown 格式的 MP3 音频，例如 `![media](data:audio/mpeg;base64,...)`。解码后为标准 MP3 文件。
+`prompt` 是风格/声音描述：有歌曲结构时取歌曲的风格，短片配乐则取整理后的配乐描述。`lyrics` 只放唱词，按 `[verse]`、`[chorus]` 等段落标注，不混入编曲说明。纯音乐把 `instrumental` 设为 `true` 且不传歌词。`duration` 为秒数，用户未指定时按 60 秒计费；网关会把超出 60～180 秒的值夹到边界。不请求二进制响应，这样 A、B 两个版本都会随 JSON 返回。
 
-歌曲结构、歌词和风格写入提示词。歌曲整理通过系统提示要求 JSON，再校验完整段落结构。
+响应的 `data[]` 里每条都有 `url`（m4a，`mime_type` 为 `audio/mp4`）、`audio_url` 和 `wav_url`。音频地址是公开存储地址，下载不需要 Authorization。服务端把两个版本都存下来，作品库里各成一条。上游不提供 mp3，也不支持音乐视频、续写、翻唱和分轨。
+
+歌曲整理仍通过系统提示要求 JSON，再校验完整段落结构，之后才拆成上面的字段。
 
 </details>
 

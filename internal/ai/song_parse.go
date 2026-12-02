@@ -89,38 +89,20 @@ func itoa(value int) string {
 	return string(buf[i:])
 }
 
-func SongPrompt(song *Song) string {
-	title := song.Title
-	if title == "" {
-		title = "未命名歌曲"
-	}
-	style := song.Style
-	if style == "" {
-		style = "自由创作"
-	}
-	vocal := "Create a complete song. Sing the lyrics exactly as written."
+// songLyrics renders the sung text the Flow Music lyrics field expects: one
+// labelled block per section, without the style notes that belong in the sound
+// prompt. An instrumental song has no lyrics.
+func songLyrics(song *Song) string {
 	if song.Instrumental {
-		vocal = "Instrumental only. No vocals."
+		return ""
 	}
-	parts := []string{
-		"Title: " + title,
-		"Style: " + style,
-		vocal,
-	}
+	var parts []string
 	for _, section := range song.Sections {
-		var body strings.Builder
-		body.WriteString("[" + section.Type + "]\n")
-		if section.Direction != "" {
-			body.WriteString("Direction: " + section.Direction + "\n")
+		lyrics := strings.TrimSpace(section.Lyrics)
+		if lyrics == "" {
+			continue
 		}
-		if song.Instrumental {
-			body.WriteString("(instrumental)")
-		} else {
-			body.WriteString(section.Lyrics)
-		}
-		parts = append(parts, body.String())
+		parts = append(parts, "["+section.Type+"]\n"+lyrics)
 	}
 	return strings.Join(parts, "\n\n")
 }
-
-// ---- workflow prompts ----
