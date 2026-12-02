@@ -1,0 +1,35 @@
+[
+  {
+    "key": "optimize-video.default",
+    "scope": "optimize-video",
+    "sortOrder": 0,
+    "nameZh": "通用",
+    "nameEn": "General",
+    "summaryZh": "沿用默认优化规则。",
+    "summaryEn": "Use the default optimization rules.",
+    "prompt": "",
+    "starters": []
+  },
+  {
+    "key": "optimize-video.cinematic",
+    "scope": "optimize-video",
+    "sortOrder": 10,
+    "nameZh": "电影风",
+    "nameEn": "Cinematic",
+    "summaryZh": "强调镜头运动、光影与时间节奏。",
+    "summaryEn": "Focuses on camera movement, light and pacing.",
+    "prompt": "把描述组织成有时间和空间连续性的镜头：交代景别、机位、运动方向、光线变化与主体动作。让节奏来自明确的起承转合和画面变化，不要堆叠抽象形容词，也不要改变用户给出的主体。",
+    "starters": []
+  },
+  {
+    "key": "optimize-video.realistic",
+    "scope": "optimize-video",
+    "sortOrder": 20,
+    "nameZh": "写实风",
+    "nameEn": "Photorealistic",
+    "summaryZh": "强调真实动作、物理规律与环境细节。",
+    "summaryEn": "Keeps motion, physics and environments believable.",
+    "prompt": "让画面遵循真实的物理规律与镜头记录感：描述主体动作如何发生、环境如何回应、光线如何随时间变化。仅补充让动作可信所必需的细节，不加入用户没有要求的奇幻设定或剧情。",
+    "starters": []
+  }
+]

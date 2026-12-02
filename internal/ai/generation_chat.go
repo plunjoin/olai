@@ -3,13 +3,63 @@ package ai
 import (
 	"regexp"
 	"strings"
+	"unicode/utf8"
 
 	"olai/internal/models"
 	"olai/internal/pricing"
 	"olai/internal/prompt"
 )
 
-func (m *Manager) buildChat(input map[string]any, choice *models.Choice, price *pricing.Manager, memories []string) (*GenerationRequest, error) {
+const maxChatSystemRunes = 12000
+
+// trimChatSection leaves room for the platform baseline and memory. Persona
+// bodies are already capped when saved, but the admin setting can be longer.
+func trimChatSection(platform, persona string, budget int) string {
+	budget -= 2 // the blank line between sections
+	if budget <= 0 {
+		return ""
+	}
+	if utf8.RuneCountInString(persona) > budget {
+		return string([]rune(persona)[:budget])
+	}
+	return persona
+}
+
+// trimMemoryBlock cuts whole memory lines from the end when the three sections
+// exceed the shared budget. MemoryBlock starts with a blank line and intro.
+func trimMemoryBlock(block string, budget int) string {
+	if block == "" {
+		return ""
+	}
+	budget -= 2 // the blank line before the memory section
+	if budget <= 0 {
+		return ""
+	}
+	if utf8.RuneCountInString(block) <= budget {
+		return block
+	}
+	parts := strings.Split(block, "\n")
+	prefix := parts[0] + "\n" + parts[1] + "\n"
+	runes := utf8.RuneCountInString(prefix)
+	if runes >= budget {
+		return ""
+	}
+	var kept []string
+	for _, line := range parts[2:] {
+		length := utf8.RuneCountInString(line) + 1
+		if runes+length > budget {
+			break
+		}
+		runes += length
+		kept = append(kept, line)
+	}
+	if len(kept) == 0 {
+		return ""
+	}
+	return prefix + strings.Join(kept, "\n")
+}
+
+func (m *Manager) buildChat(input map[string]any, choice *models.Choice, price *pricing.Manager, ctx ChatContext) (*GenerationRequest, error) {
 	action := "chat"
 	if value, ok := input["action"].(string); ok && value != "" {
 		action = value
@@ -41,11 +91,19 @@ func (m *Manager) buildChat(input map[string]any, choice *models.Choice, price *
 			}
 			messages = append(messages, map[string]any{"role": role, "content": content})
 		}
-		system = m.Settings.Get("AI_SYSTEM_PROMPT")
-		if system == "" {
-			system = DefaultSystemPrompt
+		persona := ctx.Persona
+		if persona == "" {
+			persona = strings.TrimSpace(m.Settings.Get("AI_SYSTEM_PROMPT"))
 		}
-		system += MemoryBlock(memories)
+		if persona == "" {
+			persona = DefaultSystemPrompt
+		}
+		platform := strings.TrimSpace(PlatformSystemPrompt)
+		persona = trimChatSection(platform, persona, maxChatSystemRunes-len([]rune(platform)))
+		memory := MemoryBlock(ctx.Memories)
+		budget := maxChatSystemRunes - len([]rune(platform)) - len([]rune(persona))
+		memory = trimMemoryBlock(memory, budget)
+		system = platform + "\n\n" + persona + memory
 	case "compose-song":
 		system = SongSystemPrompt
 		inspiration, err := text(input["inspiration"], 10000)
@@ -149,10 +207,30 @@ func (m *Manager) buildChat(input map[string]any, choice *models.Choice, price *
 		}
 		temperature = value
 	}
+	var private []string
 	all := []any{map[string]any{"role": "system", "content": system}}
+	if action == "chat" {
+		separator := "\n\n"
+		index := strings.Index(system, separator)
+		platform := system
+		persona := ""
+		if index >= 0 {
+			platform = system[:index]
+			persona = system[index+len(separator):]
+		}
+		all = []any{
+			map[string]any{"role": "system", "content": platform},
+			map[string]any{"role": "system", "content": persona},
+		}
+		// Only an official preset is server text. AI_SYSTEM_PROMPT is already
+		// in PrivateValues; user roles and memories are user text.
+		if ctx.Redactable && ctx.Persona != "" {
+			private = append(private, ctx.Persona)
+		}
+	}
 	all = append(all, messages...)
 	return &GenerationRequest{
-		Path: "chat/completions", Kind: "", ChatPointsHundredths: chatHundredths,
+		Path: "chat/completions", Kind: "", ChatPointsHundredths: chatHundredths, PrivatePrompts: private,
 		Payload: map[string]any{
 			"model": model, "stream": action == "chat" && optionalBool(input, "stream"),
 			"temperature": temperature, "messages": all,

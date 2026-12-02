@@ -132,6 +132,12 @@ func recordError(value map[string]any, storeName string) string {
 		return ""
 	}
 	if storeName == "conversations" {
+		if raw, exists := value["presetId"]; exists {
+			presetID, ok := raw.(string)
+			if !ok || !presetNameRE.MatchString(presetID) {
+				return "会话角色编号无效。"
+			}
+		}
 		title, ok := value["title"].(string)
 		if !ok || len([]rune(title)) > 100 {
 			return "会话标题无效或超过 100 个字符。"

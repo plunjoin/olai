@@ -1,0 +1,35 @@
+[
+  {
+    "key": "optimize-image.default",
+    "scope": "optimize-image",
+    "sortOrder": 0,
+    "nameZh": "通用",
+    "nameEn": "General",
+    "summaryZh": "沿用默认优化规则。",
+    "summaryEn": "Use the default optimization rules.",
+    "prompt": "",
+    "starters": []
+  },
+  {
+    "key": "optimize-image.cinematic",
+    "scope": "optimize-image",
+    "sortOrder": 10,
+    "nameZh": "电影风",
+    "nameEn": "Cinematic",
+    "summaryZh": "强调光影、镜头语言与画面层次。",
+    "summaryEn": "Emphasizes light, camera language and depth.",
+    "prompt": "以电影摄影的语言组织画面：明确主体位置、景别、镜头运动、光源方向与色温，并交代前景、中景、背景的空间层次。保留用户描述中的主体与事实，让氛围来自具体的光影与构图，而不是空泛的形容词。",
+    "starters": []
+  },
+  {
+    "key": "optimize-image.realistic",
+    "scope": "optimize-image",
+    "sortOrder": 20,
+    "nameZh": "写实风",
+    "nameEn": "Photorealistic",
+    "summaryZh": "强调真实细节、材质与物理光照。",
+    "summaryEn": "Focuses on real detail, texture and physical light.",
+    "prompt": "把描述写成真实摄影可验证的画面：说明主体外观、材质细节、表面纹理、环境光线与镜头视角。避免幻想化修饰，不添加用户未描述的身份或事件，让真实感来自具体的可观察细节。",
+    "starters": []
+  }
+]

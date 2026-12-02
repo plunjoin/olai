@@ -18,11 +18,12 @@ var ServerModels = map[string]string{
 	"chat":  "gemini-3.5-flash",
 	"image": "gemini-3.1-flash-image",
 	"video": "gemini-omni-1.1-flash",
-	"music": "lyria-3.5",
+	"music": "flowmusic-lyria-3.5",
 }
 
 // 系统提示词来自 internal/prompt 注册表，这里保留同名变量，调用方不用改。
 var (
+	PlatformSystemPrompt  = prompt.Must("chat.platform")
 	DefaultSystemPrompt   = prompt.Must("chat.default")
 	SongSystemPrompt      = prompt.Must("chat.song")
 	AlignmentSystemPrompt = prompt.Must("chat.alignment")

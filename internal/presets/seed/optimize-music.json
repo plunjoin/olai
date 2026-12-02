@@ -1,0 +1,35 @@
+[
+  {
+    "key": "optimize-music.default",
+    "scope": "optimize-music",
+    "sortOrder": 0,
+    "nameZh": "通用",
+    "nameEn": "General",
+    "summaryZh": "沿用默认优化规则。",
+    "summaryEn": "Use the default optimization rules.",
+    "prompt": "",
+    "starters": []
+  },
+  {
+    "key": "optimize-music.cinematic",
+    "scope": "optimize-music",
+    "sortOrder": 10,
+    "nameZh": "电影感",
+    "nameEn": "Cinematic",
+    "summaryZh": "强调情绪推进、配器层次与画面感。",
+    "summaryEn": "Builds emotion, arrangement layers and imagery.",
+    "prompt": "用可听的参数表达电影感：说明段落的情绪推进、配器层次、节奏密度、动态起伏与留白。让描述服务于画面叙事，保留用户指定的风格和乐器，不用堆砌“史诗”“震撼”这类空泛词。",
+    "starters": []
+  },
+  {
+    "key": "optimize-music.realistic",
+    "scope": "optimize-music",
+    "sortOrder": 20,
+    "nameZh": "实录感",
+    "nameEn": "Acoustic",
+    "summaryZh": "强调真实乐器、演奏细节与空间感。",
+    "summaryEn": "Focuses on real instruments, performance and space.",
+    "prompt": "以真实演奏为单位描述音乐：说明乐器、演奏技法、录音空间、声部平衡与环境细节。只补充用户未指定但决定实录质感的参数，不改变原有的情绪方向、调性偏好或人声要求。",
+    "starters": []
+  }
+]

@@ -90,7 +90,10 @@ type GenerationRequest struct {
 	// ChatPointsHundredths carries the per-message chat price in hundredths of
 	// a point so two-decimal prices can be billed by accumulation.
 	ChatPointsHundredths int
-	Payload              map[string]any
+	// PrivatePrompts are server-owned strings to add to this request's redaction
+	// set. They are never sent to the provider.
+	PrivatePrompts []string
+	Payload        map[string]any
 	Fallback             *GenerationFallback
 }
 
@@ -246,19 +249,25 @@ var interactionRatios = map[string]bool{
 	"1:4": true, "4:1": true,
 }
 
+// ChatContext carries the server-owned parts of an ordinary chat request.
+// Memories are read from the database; Persona is a preset body resolved from
+// the database by opaque id. Neither comes from untrusted browser text.
+type ChatContext struct {
+	Memories   []string
+	Persona    string
+	Redactable bool
+}
+
 // Build assembles a provider request from the application contract. Provider
 // payloads from the browser are never forwarded.
-// memories are the account's saved long-term notes. They are read from the
-// database by the server and appended only to ordinary chat system prompts, so
-// a browser request can never inject or edit them.
-func (m *Manager) Build(path string, input map[string]any, choice *models.Choice, price *pricing.Manager, memories []string) (*GenerationRequest, error) {
+func (m *Manager) Build(path string, input map[string]any, choice *models.Choice, price *pricing.Manager, ctx ChatContext) (*GenerationRequest, error) {
 	for _, forbidden := range []string{"model", "key", "apiKey", "systemPrompt", "system"} {
 		if _, exists := input[forbidden]; exists {
 			return nil, invalid()
 		}
 	}
 	if path == "chat/completions" {
-		return m.buildChat(input, choice, price, memories)
+		return m.buildChat(input, choice, price, ctx)
 	}
 	var kind string
 	switch path {
