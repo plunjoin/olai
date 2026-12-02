@@ -21,6 +21,7 @@
       <WorksTab v-else-if="tab === 'works'" />
       <ReportsTab v-else-if="tab === 'reports'" />
       <ModelsTab v-else-if="tab === 'models'" />
+      <PresetsTab v-else-if="tab === 'presets'" />
       <SettingsTab v-else-if="tab === 'settings'" />
       <LogsTab v-else-if="tab === 'logs'" />
     </main>
@@ -36,6 +37,7 @@ import ContentTab from './ContentTab.vue';
 import WorksTab from './WorksTab.vue';
 import ReportsTab from './ReportsTab.vue';
 import ModelsTab from './ModelsTab.vue';
+import PresetsTab from './PresetsTab.vue';
 import SettingsTab from './SettingsTab.vue';
 import LogsTab from './LogsTab.vue';
 import PasswordDialog from './PasswordDialog.vue';
@@ -43,10 +45,10 @@ import { t } from '../../lib/i18n';
 
 defineProps<{ email: string; name?: string | null; version?: string }>();
 const emit = defineEmits<{ signedOut: [] }>();
-type Tab = 'overview' | 'users' | 'invites' | 'content' | 'works' | 'reports' | 'models' | 'settings' | 'logs';
+type Tab = 'overview' | 'users' | 'invites' | 'content' | 'works' | 'reports' | 'models' | 'presets' | 'settings' | 'logs';
 const TABS: [Tab, string][] = [
   ['overview', t('概览')], ['users', t('用户')], ['invites', t('邀请')], ['content', t('生成与媒体')],
-  ['works', t('作品管理')], ['reports', t('举报')], ['models', t('模型与定价')], ['settings', t('系统设置')], ['logs', t('操作日志')],
+  ['works', t('作品管理')], ['reports', t('举报')], ['models', t('模型与定价')], ['presets', t('预设提示词')], ['settings', t('系统设置')], ['logs', t('操作日志')],
 ];
 const tab = ref<Tab>('overview');
 const passwordOpen = ref(false);

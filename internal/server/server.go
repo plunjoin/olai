@@ -82,6 +82,13 @@ func New(cfg config.Config, db *store.DB, frontends *Frontends, public fs.FS) *S
 	s.OSS = &oss.Manager{Settings: s.Settings}
 	s.Media = &media.Manager{DB: db, Settings: s.Settings, OSS: s.OSS, Auth: s.Auth}
 	s.Gallery = &gallery.Manager{DB: db, Media: s.Media, Settings: s.Settings, AI: s.AI}
+	if db != nil {
+		seedCtx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		if err := db.SyncSeedPresets(seedCtx); err != nil {
+			log.Printf("同步内置预设失败：%v", err)
+		}
+		cancel()
+	}
 	s.mux = s.routes()
 	return s
 }
@@ -96,6 +103,7 @@ func (s *Server) routes() *http.ServeMux {
 	mux.HandleFunc("GET /api/version", s.handleVersion)
 	mux.HandleFunc("GET /api/app/update", s.handleAppUpdate)
 	mux.HandleFunc("GET /api/suggestions", s.handleSuggestions)
+	mux.HandleFunc("GET /api/prompt-presets", s.handlePublicPresets)
 	mux.HandleFunc("POST /api/title", s.handleTitle)
 	mux.HandleFunc("POST /api/prompt/optimize", s.handlePromptOptimize)
 	mux.HandleFunc("POST /api/chat/completions", s.handleProxy)
@@ -187,6 +195,13 @@ func (s *Server) routes() *http.ServeMux {
 	mux.HandleFunc("PUT /api/admin/models", s.handleAdminModelsSave)
 	mux.HandleFunc("GET /api/admin/settings", s.handleAdminSettings)
 	mux.HandleFunc("PUT /api/admin/settings", s.handleAdminSettingsSave)
+	mux.HandleFunc("GET /api/admin/prompt-presets", s.handleAdminPresets)
+	mux.HandleFunc("POST /api/admin/prompt-presets", s.handleAdminPresets)
+	mux.HandleFunc("GET /api/admin/prompt-presets/{id}/history", s.handleAdminPresetHistory)
+	mux.HandleFunc("POST /api/admin/prompt-presets/test", s.handleAdminPresetTest)
+	mux.HandleFunc("PUT /api/admin/prompt-presets/{id}", s.handleAdminPresetItem)
+	mux.HandleFunc("POST /api/admin/prompt-presets/{id}", s.handleAdminPresetItem)
+	mux.HandleFunc("DELETE /api/admin/prompt-presets/{id}", s.handleAdminPresetItem)
 	mux.HandleFunc("GET /api/admin/site-update", s.handleAdminSiteUpdate)
 	mux.HandleFunc("POST /api/admin/site-update", s.handleAdminSiteUpdateStart)
 	mux.HandleFunc("GET /api/admin/reports", s.handleAdminReports)

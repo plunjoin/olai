@@ -41,6 +41,8 @@ export const ADMIN_ACTIONS: Record<string, string> = {
   'work.create': t('发布作品'), 'work.update': t('修改作品'), 'work.delete': t('删除作品'),
   'work.hide': t('隐藏作品'), 'work.unhide': t('恢复作品显示'),
   'site.update': t('更新整站'),
+  'presets.create': t('新增预设'), 'presets.update': t('修改预设'),
+  'presets.delete': t('删除预设'), 'presets.restore': t('恢复默认预设'),
   'admin.login': t('后台登录'), 'admin.password': t('修改后台密码'),
 };
 
