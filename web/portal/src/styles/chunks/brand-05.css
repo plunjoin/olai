@@ -47,6 +47,17 @@
 .memory-clear { display: block; margin: 11px auto 0; padding: 3px 2px; border: 0; background: none; color: #b55d70; font-size: 10.5px; cursor: pointer; }
 .memory-clear:hover { color: var(--color-danger); text-decoration: underline; }
 .memory-save-hint { margin-top: 7px; text-align: center; font-size: 9.5px; color: #a2acbe; }
+/* Settings · private chat roles */
+.role-panel .memory-section h3 svg,
+.role-panel h3 svg { display: inline-block; vertical-align: -2px; margin-right: 6px; color: #8b98b1; }
+.role-add { flex-direction: column; gap: 6px; }
+.role-add input { flex: none; width: 100%; }
+.role-add textarea { width: 100%; min-height: 70px; padding: 9px 11px; border: 1px solid var(--border-subtle); border-radius: 11px; background: #fbfcff; color: var(--text-primary); font: inherit; font-size: 12px; line-height: 1.6; resize: vertical; }
+.role-add textarea:focus { border-color: #91a2ef; }
+.role-form-actions { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.role-form-actions .memory-hint { margin-top: 0; }
+.role-name { font-weight: 600 !important; color: #4b5874 !important; }
+.role-prompt { font-size: 11px !important; white-space: pre-wrap; }
 @media (max-width: 520px) {
   .memory-add { flex-direction: column; }
   .memory-add .secondary-button { width: 100%; }

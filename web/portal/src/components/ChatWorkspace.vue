@@ -208,12 +208,14 @@ import { publicServiceError } from '../lib/api';
 import { ATTACHMENT_ACCEPT, AttachmentError, MAX_ATTACHMENTS, attachmentPrompt, attachmentThumbnail, readComposerAttachment, releaseAllAttachments, releaseAttachment, type ComposerAttachment } from '../lib/attachments';
 import { t } from '../lib/i18n';
 import { loadChatPresets, type ChatPreset } from '../lib/presets';
+import { loadRoles } from '../lib/roles';
 import { loadSuggestions, type PromptSuggestion } from '../lib/suggestions';
 import type { Asset, MediaKind } from '../lib/types';
 import { downloadBlob, notify, uid } from '../composables/ui';
 import { usePromptOptimizer } from '../composables/promptOptimizer';
 import { account, activeConversation, assets, chatBusy, kindBusy, modelCatalog, modelSelection, sendMessage, startCreation, status, stopChat } from '../composables/studio';
 import { saveConversation } from '../composables/studioState';
+import { roleState, rolesRevision } from '../composables/roles';
 
 interface MediaComposerState { locked: boolean; hasInput: boolean; composingSong: boolean }
 interface SentRequest {
@@ -243,7 +245,13 @@ const selectedModel = computed({
   get: () => modelSelection.value.chat || '',
   set: value => { modelSelection.value = { ...modelSelection.value, chat: value }; },
 });
-const chatPresets = ref<ChatPreset[]>([]);
+const officialPresets = ref<ChatPreset[]>([]);
+const chatPresets = computed<ChatPreset[]>(() => [
+  ...officialPresets.value,
+  ...(account.value.user ? roleState.value.roles.map(role => ({
+    id: role.id, name: `${t('我的角色')} · ${role.name}`, summary: '', starters: [],
+  })) : []),
+]);
 const selectedPreset = computed({
   get: () => activeConversation.value?.presetId || '',
   set: value => {
@@ -426,13 +434,17 @@ watch(() => props.kind, () => {
   follow = true;
   void nextTick(() => composerRef.value?.focus());
 });
+watch(() => [account.value.user?.id, rolesRevision.value] as const, () => {
+  if (!account.value.user) return;
+  void loadRoles().then(state => { roleState.value = state; }).catch(() => { /* Picker keeps its last known roles. */ });
+}, { immediate: true });
 onMounted(() => {
   follow = true;
   if (!props.kind) scrollToBottom();
   void loadSuggestions().then(items => {
     if (items.length) suggestions.value = items;
   });
-  void loadChatPresets().then(items => { chatPresets.value = items; });
+  void loadChatPresets().then(items => { officialPresets.value = items; });
   narrowQuery = window.matchMedia('(max-width: 900px)');
   narrow.value = narrowQuery.matches;
   narrowQuery.addEventListener('change', updateNarrow);

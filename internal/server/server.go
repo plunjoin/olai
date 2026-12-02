@@ -104,6 +104,11 @@ func (s *Server) routes() *http.ServeMux {
 	mux.HandleFunc("GET /api/app/update", s.handleAppUpdate)
 	mux.HandleFunc("GET /api/suggestions", s.handleSuggestions)
 	mux.HandleFunc("GET /api/prompt-presets", s.handlePublicPresets)
+	// Private chat roles: owner-only, authenticated, with same-origin writes.
+	mux.HandleFunc("GET /api/roles", s.handleRoleList)
+	mux.HandleFunc("POST /api/roles", s.handleRoleCreate)
+	mux.HandleFunc("PUT /api/roles/{id}", s.handleRoleUpdate)
+	mux.HandleFunc("DELETE /api/roles/{id}", s.handleRoleDelete)
 	mux.HandleFunc("POST /api/title", s.handleTitle)
 	mux.HandleFunc("POST /api/prompt/optimize", s.handlePromptOptimize)
 	mux.HandleFunc("POST /api/chat/completions", s.handleProxy)
