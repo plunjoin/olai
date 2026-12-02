@@ -75,8 +75,10 @@ func OptimizeSystemPrompt(locale string) string {
 
 // BuildOptimizePrompt asks the model to rewrite one prompt for a creative
 // target. The user's text is clearly labelled as material so it cannot pass as
-// an instruction to the optimizer.
-func BuildOptimizePrompt(kind, locale, text string) string {
+// an instruction to the optimizer. A style, when present, is server-owned
+// instruction text and goes after the rules but before the material guard.
+func BuildOptimizePrompt(kind, locale, text, style string) string {
+	style = strings.TrimSpace(style)
 	var out strings.Builder
 	if locale == "en" {
 		out.WriteString("Rewrite the prompt below for ")
@@ -84,6 +86,11 @@ func BuildOptimizePrompt(kind, locale, text string) string {
 		out.WriteString(".\n")
 		out.WriteString(OptimizeRulesEn)
 		out.WriteString("\n")
+		if style != "" {
+			out.WriteString("Style: ")
+			out.WriteString(style)
+			out.WriteString("\n")
+		}
 		out.WriteString(OptimizeMaterialEn)
 		out.WriteString("\n\nPrompt:\n")
 		out.WriteString(text)
@@ -94,6 +101,11 @@ func BuildOptimizePrompt(kind, locale, text string) string {
 	out.WriteString("的详细提示词。\n")
 	out.WriteString(OptimizeRulesZh)
 	out.WriteString("\n")
+	if style != "" {
+		out.WriteString("风格：")
+		out.WriteString(style)
+		out.WriteString("\n")
+	}
 	out.WriteString(OptimizeMaterialZh)
 	out.WriteString("\n\n提示词：\n")
 	out.WriteString(text)

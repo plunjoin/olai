@@ -57,6 +57,8 @@ const local: Record<string, string> = {
   '切换角色': 'Switch persona',
   '默认角色': 'Default persona',
   '所选角色已失效，已改用默认角色。': 'The selected persona is no longer available; switched to the default.',
+  '优化风格': 'Optimizer style',
+  '默认风格': 'Default style',
   // Private chat roles
   '我的角色': 'My personas',
   '写下只属于你的对话角色，只有你能看到和使用。': 'Write a chat persona of your own. Only you can see and use it.',

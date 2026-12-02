@@ -19,6 +19,7 @@ export async function optimizePrompt(options: {
   text: string;
   kind: OptimizeKind;
   locale?: string;
+  styleId?: string;
   signal?: AbortSignal;
 }): Promise<string> {
   const trimmed = options.text.trim();
@@ -27,6 +28,7 @@ export async function optimizePrompt(options: {
     kind: options.kind,
     text: clampRunes(trimmed, 4000),
     locale: options.locale || getLocale(),
+    ...(options.styleId ? { styleId: options.styleId } : {}),
   };
   const response = await request('prompt/optimize', {
     method: 'POST',

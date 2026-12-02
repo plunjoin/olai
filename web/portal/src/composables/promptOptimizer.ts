@@ -1,5 +1,6 @@
 import { ref } from 'vue';
 import { optimizePrompt as callOptimize, type OptimizeKind } from '../lib/promptOptimizer';
+import type { ChatPreset } from '../lib/presets';
 import { t } from '../lib/i18n';
 
 /**
@@ -16,7 +17,7 @@ export function usePromptOptimizer() {
   const optimizeError = ref('');
 
   /** Rewrite a prompt for a creation model. Returns the new text, or ''. */
-  async function optimize(text: string, kind: OptimizeKind): Promise<string> {
+  async function optimize(text: string, kind: OptimizeKind, style?: ChatPreset | null): Promise<string> {
     const source = text.trim();
     if (!source || optimizing.value) return '';
     optimizing.value = true;
@@ -25,7 +26,7 @@ export function usePromptOptimizer() {
     // fresh failure.
     optimizedPrompt.value = '';
     try {
-      const rewritten = await callOptimize({ text: source, kind });
+      const rewritten = await callOptimize({ text: source, kind, styleId: style?.id });
       if (!rewritten) {
         optimizeError.value = t('优化失败，请重试。');
         return '';

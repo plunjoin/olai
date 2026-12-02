@@ -10,6 +10,7 @@ import (
 
 	"olai/internal/ai"
 	"olai/internal/httpx"
+	"olai/internal/store"
 )
 
 const (
@@ -51,6 +52,28 @@ func (s *Server) handlePromptOptimize(w http.ResponseWriter, r *http.Request) {
 	if value, _ := input["locale"].(string); value == "en" || value == "zh-CN" {
 		locale = value
 	}
+	style := ""
+	if raw, exists := input["styleId"]; exists && raw != nil {
+		styleID, ok := raw.(string)
+		if !ok {
+			writeError(w, http.StatusBadRequest, "优化风格无效。")
+			return
+		}
+		styleID = strings.TrimSpace(styleID)
+		if styleID != "" {
+			scope, ok := optimizeStyleScope(kind)
+			if !ok || !presetNameRE.MatchString(styleID) {
+				writeError(w, http.StatusBadRequest, "优化风格无效。")
+				return
+			}
+			preset, err := s.DB.PresetByPublicID(r.Context(), styleID)
+			if err != nil || preset.Scope != scope || preset.OwnerID != "" || !preset.Enabled || strings.TrimSpace(preset.Prompt) == "" {
+				writeError(w, http.StatusBadRequest, "优化风格无效。")
+				return
+			}
+			style = strings.TrimSpace(preset.Prompt)
+		}
+	}
 	if !s.AI.Ready() {
 		writeError(w, http.StatusServiceUnavailable, "创作服务尚未就绪，请联系服务提供方。")
 		return
@@ -59,13 +82,26 @@ func (s *Server) handlePromptOptimize(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusTooManyRequests, "提示词优化请求过于频繁，请稍后再试。")
 		return
 	}
-	optimized, err := s.callOptimizeModel(r.Context(), kind, locale, text)
+	optimized, err := s.callOptimizeModel(r.Context(), kind, locale, text, style)
 	if err != nil {
 		log.Printf("提示词优化失败（%s）：%v", kind, err)
 		writeError(w, http.StatusBadGateway, "提示词优化服务暂时无法完成请求，请稍后重试。")
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"optimized": optimized})
+}
+
+func optimizeStyleScope(kind string) (string, bool) {
+	switch kind {
+	case "image":
+		return store.PresetScopeImage, true
+	case "video":
+		return store.PresetScopeVideo, true
+	case "music":
+		return store.PresetScopeMusic, true
+	default:
+		return "", false
+	}
 }
 
 // optimizeAllowed throttles prompt optimization per account (or guest IP). The
@@ -106,7 +142,7 @@ func (s *Server) optimizeAllowed(r *http.Request) bool {
 // callOptimizeModel asks the configured optimize model to rewrite one prompt.
 // The reply is scrubbed of configured secrets but keeps ordinary words such as
 // model names a user may legitimately mention in their prompt.
-func (s *Server) callOptimizeModel(ctx context.Context, kind, locale, text string) (string, error) {
+func (s *Server) callOptimizeModel(ctx context.Context, kind, locale, text, style string) (string, error) {
 	upstream, err := s.AI.NewUpstream()
 	if err != nil {
 		return "", err
@@ -114,14 +150,18 @@ func (s *Server) callOptimizeModel(ctx context.Context, kind, locale, text strin
 	upstream.Timeout = optimizeTimeout
 	content, err := upstream.Complete(ctx, s.AI.OptimizeModel(), ai.ChatOptions{
 		System:      ai.OptimizeSystemPrompt(locale),
-		User:        ai.BuildOptimizePrompt(kind, locale, text),
+		User:        ai.BuildOptimizePrompt(kind, locale, text, style),
 		Temperature: 0.6,
 		MaxTokens:   optimizeReplyRunes,
 	})
 	if err != nil {
 		return "", err
 	}
-	content = ai.RedactSecrets(content, s.AI.PrivateValues(nil))
+	var private []string
+	if style != "" {
+		private = []string{style}
+	}
+	content = ai.RedactSecrets(content, s.AI.PrivateValues(private))
 	optimized := ai.ParseOptimizedPrompt(content)
 	if optimized == "" {
 		return "", errors.New("上游没有返回有效提示词")

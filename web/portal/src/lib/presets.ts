@@ -8,9 +8,6 @@ export interface ChatPreset {
   starters: string[];
 }
 
-let cached: ChatPreset[] | null = null;
-let inflight: Promise<ChatPreset[]> | null = null;
-
 function sanitize(value: unknown): ChatPreset[] {
   if (!Array.isArray(value)) return [];
   const items: ChatPreset[] = [];
@@ -28,19 +25,28 @@ function sanitize(value: unknown): ChatPreset[] {
   return items;
 }
 
+const cacheByScope = new Map<string, ChatPreset[]>();
+const inflightByScope = new Map<string, Promise<ChatPreset[]>>();
+
+export function loadPresets(scope: string): Promise<ChatPreset[]> {
+  const cachedScope = cacheByScope.get(scope);
+  if (cachedScope) return Promise.resolve(cachedScope);
+  const active = inflightByScope.get(scope);
+  if (active) return active;
+  const request = fetch(`/api/prompt-presets?scope=${encodeURIComponent(scope)}&locale=${encodeURIComponent(getLocale())}`, { credentials: 'same-origin' })
+    .then(async response => {
+      if (!response.ok) throw new Error('presets');
+      const body = await response.json();
+      const items = sanitize(body?.presets);
+      cacheByScope.set(scope, items);
+      return items;
+    })
+    .catch(() => [] as ChatPreset[])
+    .finally(() => { inflightByScope.delete(scope); });
+  inflightByScope.set(scope, request);
+  return request;
+}
+
 export function loadChatPresets(): Promise<ChatPreset[]> {
-  if (cached) return Promise.resolve(cached);
-  if (!inflight) {
-    inflight = fetch(`/api/prompt-presets?scope=chat&locale=${encodeURIComponent(getLocale())}`, { credentials: 'same-origin' })
-      .then(async response => {
-        if (!response.ok) throw new Error('presets');
-        const body = await response.json();
-        const items = sanitize(body?.presets);
-        cached = items;
-        return items;
-      })
-      .catch(() => [] as ChatPreset[])
-      .finally(() => { inflight = null; });
-  }
-  return inflight;
+  return loadPresets('chat');
 }

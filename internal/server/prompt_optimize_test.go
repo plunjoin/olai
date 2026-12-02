@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -8,6 +9,9 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"olai/internal/ai"
+	"olai/internal/store"
 )
 
 type optimizeUpstreamRecorder struct {
@@ -209,5 +213,136 @@ func TestOptimizeReportsUpstreamFailure(t *testing.T) {
 	}
 	if decodeOptimized(t, response) != "" {
 		t.Fatalf("failed optimize returned a prompt: %s", response.Body.String())
+	}
+}
+
+func optimizeStyleFixture(t *testing.T, db *store.DB) store.PromptPreset {
+	t.Helper()
+	ctx := context.Background()
+	items, err := db.AdminPresets(ctx, store.PresetScopeImage)
+	if err != nil || len(items) == 0 {
+		t.Fatalf("read image style seeds: %v", err)
+	}
+	for _, item := range items {
+		if item.Prompt != "" {
+			return item
+		}
+	}
+	t.Fatal("image style seeds must include prompt text")
+	return store.PromptPreset{}
+}
+
+func recorderCalls(t *testing.T, recorder *optimizeUpstreamRecorder) int {
+	t.Helper()
+	recorder.mu.Lock()
+	defer recorder.mu.Unlock()
+	return len(recorder.payloads)
+}
+
+func TestOptimizeUsesOfficialStyleAndRedactsIt(t *testing.T) {
+	app, db, _ := memoryTestApp(t)
+	style := optimizeStyleFixture(t, db)
+	const secretStyle = "只有管理员知道的独特风格标记"
+	updated := style
+	updated.Prompt = secretStyle
+	if _, err := db.UpdatePreset(context.Background(), updated, "admin"); err != nil {
+		t.Fatalf("update style: %v", err)
+	}
+	upstream, recorder := optimizeUpstream(t, "改写结果："+secretStyle)
+	proxyModelSettings(t, db, upstream)
+
+	body := `{"kind":"image","text":"海边旅人","locale":"zh-CN","styleId":"` + style.PublicID + `"}`
+	response := optimizeRequest(t, app, body)
+	if response.Code != http.StatusOK {
+		t.Fatalf("optimize style = %d body=%s", response.Code, response.Body.String())
+	}
+	optimized := decodeOptimized(t, response)
+	if strings.Contains(optimized, secretStyle) {
+		t.Fatalf("style body leaked into response: %s", optimized)
+	}
+	prompt := optimizeMessage(recorder.call(t, 0), 1)
+	styleAt := strings.Index(prompt, secretStyle)
+	rulesAt := strings.Index(prompt, ai.OptimizeRulesZh)
+	guardAt := strings.Index(prompt, ai.OptimizeMaterialZh)
+	if styleAt < 0 || rulesAt < 0 || guardAt < 0 || !(rulesAt < styleAt && styleAt < guardAt) {
+		t.Fatalf("style must sit between rules and material guard: %s", prompt)
+	}
+}
+
+func TestOptimizeRejectsInvalidStyles(t *testing.T) {
+	app, db, _ := memoryTestApp(t)
+	style := optimizeStyleFixture(t, db)
+	upstream, recorder := optimizeUpstream(t, "改写结果")
+	proxyModelSettings(t, db, upstream)
+
+	cases := []struct {
+		name string
+		body string
+	}{
+		{"bad format", `{"kind":"image","text":"海边","styleId":"not-an-id"}`},
+		{"wrong type", `{"kind":"image","text":"海边","styleId":123}`},
+		{"unknown", `{"kind":"image","text":"海边","styleId":"prs_aaaaaaaaaaaaaaaaaaaaaaaa"}`},
+		{"chat kind", `{"kind":"chat","text":"海边","styleId":"` + style.PublicID + `"}`},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			before := recorderCalls(t, recorder)
+			response := optimizeRequest(t, app, tc.body)
+			if response.Code != http.StatusBadRequest {
+				t.Fatalf("%s status = %d body=%s", tc.name, response.Code, response.Body.String())
+			}
+			if !strings.Contains(response.Body.String(), "优化风格无效。") {
+				t.Fatalf("%s message must stay Chinese: %s", tc.name, response.Body.String())
+			}
+			if got := recorderCalls(t, recorder); got != before {
+				t.Fatalf("%s called upstream %d times, want none", tc.name, got-before)
+			}
+		})
+	}
+}
+
+func TestOptimizeRejectsWrongScopeStyle(t *testing.T) {
+	app, db, _ := memoryTestApp(t)
+	ctx := context.Background()
+	videoStyles, err := db.AdminPresets(ctx, store.PresetScopeVideo)
+	if err != nil || len(videoStyles) == 0 {
+		t.Fatalf("read video style seeds: %v", err)
+	}
+	upstream, recorder := optimizeUpstream(t, "改写结果")
+	proxyModelSettings(t, db, upstream)
+
+	body := `{"kind":"image","text":"海边","styleId":"` + videoStyles[0].PublicID + `"}`
+	response := optimizeRequest(t, app, body)
+	if response.Code != http.StatusBadRequest {
+		t.Fatalf("wrong scope status = %d body=%s", response.Code, response.Body.String())
+	}
+	if got := recorderCalls(t, recorder); got != 0 {
+		t.Fatalf("wrong scope called upstream %d times, want none", got)
+	}
+}
+
+func TestOptimizeRejectsUserOwnedStyle(t *testing.T) {
+	ctx := context.Background()
+	app, db, _ := memoryTestApp(t)
+	user, err := db.CreateUser(ctx, "style-owner", "style-owner@example.com", "hash", true)
+	if err != nil {
+		t.Fatalf("create user: %v", err)
+	}
+	item, err := db.CreatePreset(ctx, store.PromptPreset{
+		OwnerID: user.ID, Scope: store.PresetScopeImage, NameZh: "私人风格", Prompt: "私人风格正文", Enabled: true,
+	}, "user")
+	if err != nil {
+		t.Fatalf("create private style: %v", err)
+	}
+	upstream, recorder := optimizeUpstream(t, "改写结果")
+	proxyModelSettings(t, db, upstream)
+
+	body := `{"kind":"image","text":"海边","styleId":"` + item.PublicID + `"}`
+	response := optimizeRequest(t, app, body)
+	if response.Code != http.StatusBadRequest {
+		t.Fatalf("private style status = %d body=%s", response.Code, response.Body.String())
+	}
+	if got := recorderCalls(t, recorder); got != 0 {
+		t.Fatalf("private style called upstream %d times, want none", got)
 	}
 }

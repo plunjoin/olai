@@ -152,6 +152,7 @@
                   <LoaderCircle v-if="optimizing" :size="14" class="spin" /><WandSparkles v-else :size="14" />
                   <span>{{ optimizing ? t('正在优化…') : t('优化提示词') }}</span>
                 </button>
+                <Select v-if="kind && ['image', 'video', 'music'].includes(kind)" v-model="selectedStyle" class-name="model-select" :aria-label="t('优化风格')" :options="[{ value: '', label: t('默认风格') }, ...stylePresets.filter(preset => preset.prompt?.trim()).map(preset => ({ value: preset.id, label: preset.name }))]" />
                 <Select v-if="!kind && models.length" v-model="selectedModel" class-name="model-select" :aria-label="t('切换对话模型')" :options="[{ value: '', label: t('默认模型') }, ...models.map(model => ({ value: model.id, label: model.name }))]" />
                 <Select v-if="!kind" v-model="selectedPreset" class-name="model-select" :aria-label="t('切换角色')" :options="[{ value: '', label: t('默认角色') }, ...chatPresets.map(preset => ({ value: preset.id, label: preset.name }))]" />
               </div>
@@ -207,7 +208,7 @@ import Select from './ui/Select.vue';
 import { publicServiceError } from '../lib/api';
 import { ATTACHMENT_ACCEPT, AttachmentError, MAX_ATTACHMENTS, attachmentPrompt, attachmentThumbnail, readComposerAttachment, releaseAllAttachments, releaseAttachment, type ComposerAttachment } from '../lib/attachments';
 import { t } from '../lib/i18n';
-import { loadChatPresets, type ChatPreset } from '../lib/presets';
+import { loadChatPresets, loadPresets, type ChatPreset } from '../lib/presets';
 import { loadRoles } from '../lib/roles';
 import { loadSuggestions, type PromptSuggestion } from '../lib/suggestions';
 import type { Asset, MediaKind } from '../lib/types';
@@ -261,6 +262,8 @@ const selectedPreset = computed({
   },
 });
 const selectedPresetStarters = computed(() => chatPresets.value.find(preset => preset.id === selectedPreset.value)?.starters || []);
+const stylePresets = ref<ChatPreset[]>([]);
+const selectedStyle = ref('');
 const modeName = computed(() => props.kind === 'image' ? t('图像') : props.kind === 'video' ? t('视频') : t('音乐'));
 const modeIcon = computed(() => props.kind === 'image' ? ImageIcon : props.kind === 'video' ? Video : Music2);
 const input = ref('');
@@ -429,9 +432,14 @@ watch(() => activeConversation.value?.id, () => {
   follow = true;
   void nextTick(() => composerRef.value?.focus());
 });
-watch(() => props.kind, () => {
+watch(() => props.kind, kind => {
   if (scrollRef.value) scrollRef.value.scrollTop = 0;
   follow = true;
+  selectedStyle.value = '';
+  stylePresets.value = [];
+  if (kind && ['image', 'video', 'music'].includes(kind)) {
+    void loadPresets('optimize-' + kind).then(items => { stylePresets.value = items; });
+  }
   void nextTick(() => composerRef.value?.focus());
 });
 watch(() => [account.value.user?.id, rolesRevision.value] as const, () => {
@@ -445,6 +453,9 @@ onMounted(() => {
     if (items.length) suggestions.value = items;
   });
   void loadChatPresets().then(items => { officialPresets.value = items; });
+  if (props.kind && ['image', 'video', 'music'].includes(props.kind)) {
+    void loadPresets('optimize-' + props.kind).then(items => { stylePresets.value = items; });
+  }
   narrowQuery = window.matchMedia('(max-width: 900px)');
   narrow.value = narrowQuery.matches;
   narrowQuery.addEventListener('change', updateNarrow);
@@ -473,7 +484,8 @@ function usePromptSuggestion(prompt: string) {
 /** The optimizer only rewrites; the user decides whether to keep the result. */
 async function runOptimize() {
   const kind = props.kind || 'chat';
-  const rewritten = await optimize(input.value, kind);
+  const style = kind === 'chat' ? null : stylePresets.value.find(preset => preset.id === selectedStyle.value) || null;
+  const rewritten = await optimize(input.value, kind, style);
   if (!rewritten) return;
   notify(t('优化完成，可选择使用或放弃。'));
 }
