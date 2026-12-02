@@ -257,7 +257,14 @@ func (s *Server) proxyRequest(pc *proxyContext) bool {
 				return false
 			}
 			if presetID != "" {
-				preset, err := s.DB.PresetByPublicID(pc.timeoutCtx, presetID)
+				var preset store.PromptPreset
+				var err error
+				if user != nil {
+					preset, err = s.DB.UserPresetByPublicID(pc.timeoutCtx, user.ID, presetID)
+				}
+				if err != nil {
+					preset, err = s.DB.PresetByPublicID(pc.timeoutCtx, presetID)
+				}
 				if err != nil || preset.Scope != store.PresetScopeChat || !preset.Enabled {
 					writeError(w, http.StatusBadRequest, "所选预设不可用，已改用默认角色。")
 					return false
