@@ -14,24 +14,31 @@ func TestBuildChatAppendsSavedMemoryToSystemPrompt(t *testing.T) {
 	input := map[string]any{
 		"messages": []any{map[string]any{"role": "user", "content": "帮我写一段介绍"}},
 	}
-	request, err := manager.Build("chat/completions", input, nil, price, []string{"用户叫约翰。", "偏好英文回答。"})
+	request, err := manager.Build("chat/completions", input, nil, price, ChatContext{Memories: []string{"用户叫约翰。", "偏好英文回答。"}})
 	if err != nil {
 		t.Fatalf("build chat: %v", err)
 	}
 	messages := request.Payload["messages"].([]any)
-	system := messages[0].(map[string]any)["content"].(string)
-	if !strings.Contains(system, DefaultSystemPrompt) {
+	if len(messages) < 3 {
+		t.Fatalf("chat messages must carry platform, persona and memory: %d", len(messages))
+	}
+	platform := messages[0].(map[string]any)["content"].(string)
+	personaAndMemory := messages[1].(map[string]any)["content"].(string)
+	if platform != PlatformSystemPrompt {
+		t.Fatalf("platform baseline missing: %q", platform)
+	}
+	if !strings.Contains(personaAndMemory, DefaultSystemPrompt) {
 		t.Fatal("saved memory must extend, not replace, the system prompt")
 	}
-	if !strings.Contains(system, "- 用户叫约翰。") || !strings.Contains(system, "- 偏好英文回答。") {
-		t.Fatalf("memory missing from system prompt: %q", system)
+	if !strings.Contains(personaAndMemory, "- 用户叫约翰。") || !strings.Contains(personaAndMemory, "- 偏好英文回答。") {
+		t.Fatalf("memory missing from system prompt: %q", personaAndMemory)
 	}
 
-	without, err := manager.Build("chat/completions", input, nil, price, nil)
+	without, err := manager.Build("chat/completions", input, nil, price, ChatContext{})
 	if err != nil {
 		t.Fatalf("build chat without memory: %v", err)
 	}
-	plain := without.Payload["messages"].([]any)[0].(map[string]any)["content"].(string)
+	plain := without.Payload["messages"].([]any)[1].(map[string]any)["content"].(string)
 	if plain != DefaultSystemPrompt {
 		t.Fatalf("no memory must leave the prompt unchanged: %q", plain)
 	}

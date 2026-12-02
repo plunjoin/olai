@@ -19,7 +19,7 @@ func videoManager(t *testing.T, env map[string]string) *Manager {
 
 func buildVideo(t *testing.T, manager *Manager, input map[string]any, choice *models.Choice) *GenerationRequest {
 	t.Helper()
-	request, err := manager.Build("generate/video", input, choice, &pricing.Manager{Settings: &settings.Manager{}}, nil)
+	request, err := manager.Build("generate/video", input, choice, &pricing.Manager{Settings: &settings.Manager{}}, ChatContext{})
 	if err != nil {
 		t.Fatalf("build video: %v", err)
 	}
@@ -114,7 +114,7 @@ func TestBuildVideoReferenceFrameUsesImageURLs(t *testing.T) {
 
 	if _, err := manager.Build("generate/video", map[string]any{
 		"prompt": "push in", "inputReference": "aGVsbG8=",
-	}, nil, &pricing.Manager{Settings: &settings.Manager{}}, nil); err == nil {
+	}, nil, &pricing.Manager{Settings: &settings.Manager{}}, ChatContext{}); err == nil {
 		t.Fatal("a bare base64 blob was accepted as a reference frame")
 	}
 }

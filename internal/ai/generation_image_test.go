@@ -12,7 +12,7 @@ func imageRequest(t *testing.T, input map[string]any) *GenerationRequest {
 	t.Helper()
 	manager := &Manager{Settings: &settings.Manager{}}
 	price := &pricing.Manager{Settings: &settings.Manager{}}
-	request, err := manager.Build("generate/image", input, nil, price, nil)
+	request, err := manager.Build("generate/image", input, nil, price, ChatContext{})
 	if err != nil {
 		t.Fatalf("build image: %v", err)
 	}
@@ -25,7 +25,7 @@ func imageRequestWithMode(t *testing.T, mode string, input map[string]any) *Gene
 	t.Setenv("AI_IMAGE_API_MODE", mode)
 	t.Cleanup(func() { _ = os.Unsetenv("AI_IMAGE_API_MODE") })
 	price := &pricing.Manager{Settings: &settings.Manager{}}
-	request, err := manager.Build("generate/image", input, nil, price, nil)
+	request, err := manager.Build("generate/image", input, nil, price, ChatContext{})
 	if err != nil {
 		t.Fatalf("build image: %v", err)
 	}
@@ -93,7 +93,7 @@ func TestBuildImageRejectsCountOutsideRange(t *testing.T) {
 	manager := &Manager{Settings: &settings.Manager{}}
 	price := &pricing.Manager{Settings: &settings.Manager{}}
 	for _, count := range []float64{0, 5, -1} {
-		if _, err := manager.Build("generate/image", map[string]any{"prompt": "a quiet cat", "n": count}, nil, price, nil); err == nil {
+		if _, err := manager.Build("generate/image", map[string]any{"prompt": "a quiet cat", "n": count}, nil, price, ChatContext{}); err == nil {
 			t.Fatalf("count %v was accepted", count)
 		}
 	}
