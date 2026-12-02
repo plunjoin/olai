@@ -5,13 +5,14 @@
       <div class="adm-header-right">
         <span v-if="version" class="adm-build" :title="t('服务端当前版本')">{{ version === 'dev' ? 'dev' : `v${version}` }}</span>
         <span>{{ email }}</span>
+        <button type="button" class="adm-btn adm-btn-sm" @click="openSettings">{{ t('系统设置') }}</button>
         <button type="button" class="adm-btn adm-btn-sm" @click="passwordOpen = true">{{ t('修改密码') }}</button>
         <button type="button" class="adm-btn adm-btn-sm" :disabled="busy" @click="logout">{{ t('退出登录') }}</button>
       </div>
     </header>
     <PasswordDialog v-if="passwordOpen" @close="passwordOpen = false" />
     <nav class="adm-tabs" role="tablist" :aria-label="t('管理后台分区')">
-      <button v-for="[key, label] in TABS" :key="key" type="button" role="tab" class="adm-tab" :aria-selected="tab === key" @click="tab = key">{{ label }}</button>
+      <button v-for="[key, label] in TABS" :key="key" type="button" role="tab" class="adm-tab" :aria-selected="tab === key" @click="selectTab(key)">{{ label }}</button>
     </nav>
     <main class="adm-main">
       <OverviewTab v-if="tab === 'overview'" />
@@ -22,7 +23,7 @@
       <ReportsTab v-else-if="tab === 'reports'" />
       <ModelsTab v-else-if="tab === 'models'" />
       <PresetsTab v-else-if="tab === 'presets'" />
-      <SettingsTab v-else-if="tab === 'settings'" />
+      <SettingsTab v-else-if="tab === 'settings' && settingsOpen" @close="closeSettings" />
       <LogsTab v-else-if="tab === 'logs'" />
     </main>
   </div>
@@ -51,8 +52,25 @@ const TABS: [Tab, string][] = [
   ['works', t('作品管理')], ['reports', t('举报')], ['models', t('模型与定价')], ['presets', t('预设提示词')], ['settings', t('系统设置')], ['logs', t('操作日志')],
 ];
 const tab = ref<Tab>('overview');
+const settingsOpen = ref(false);
 const passwordOpen = ref(false);
 const busy = ref(false);
+
+function openSettings() {
+  tab.value = 'settings';
+  settingsOpen.value = true;
+}
+function closeSettings() {
+  settingsOpen.value = false;
+  if (tab.value === 'settings') tab.value = 'overview';
+}
+function selectTab(key: Tab) {
+  if (key === 'settings') openSettings();
+  else {
+    settingsOpen.value = false;
+    tab.value = key;
+  }
+}
 
 async function logout() {
   if (busy.value) return;

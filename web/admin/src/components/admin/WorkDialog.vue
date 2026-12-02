@@ -1,13 +1,13 @@
 <template>
-  <div class="adm-dialog-backdrop" role="presentation" @click.self="close">
-    <form class="adm-dialog adm-work-dialog" role="dialog" aria-modal="true" aria-labelledby="adm-work-title" @submit.prevent="submit">
-      <h2 id="adm-work-title">{{ editing ? t('编辑作品信息') : t('发布作品') }}</h2>
-      <p class="adm-note">{{ editing ? t('修改名称、描述或可见性；作品文件不会被替换。') : t('作为 Olai 官方账号发布一件作品，发布后会出现在作品广场。') }}</p>
-
-      <p v-if="message" class="adm-feedback" :data-tone="message.tone" role="status">
-        {{ message.text }}
-        <button v-if="editing && !detailReady && !loading" type="button" class="adm-btn adm-btn-sm" @click="loadDetail">{{ t('重试') }}</button>
-      </p>
+  <AdminDrawer
+    :title="editing ? t('编辑作品信息') : t('发布作品')"
+    :subtitle="editing ? t('修改名称、描述或可见性；作品文件不会被替换。') : t('作为 Olai 官方账号发布一件作品，发布后会出现在作品广场。')"
+    :busy="busy"
+    :message="message"
+    @close="close"
+  >
+    <form id="adm-work-form" class="adm-form" @submit.prevent="submit">
+      <p v-if="editing && !detailReady && !loading" class="adm-feedback" data-tone="error" role="alert">{{ t('作品信息加载失败，请重试。') }}</p>
       <p v-if="loading" class="adm-note"><span class="adm-spinner" /> {{ t('加载中…') }}</p>
 
       <template v-if="!loading">
@@ -77,18 +77,20 @@
         </template>
       </template>
 
-      <div class="adm-dialog-actions">
-        <button type="button" class="adm-btn" :disabled="busy" @click="close">{{ t('取消') }}</button>
-        <button type="submit" class="adm-btn adm-btn-primary" :disabled="busy || loading || (editing && !detailReady)">
-          {{ busy ? t('保存中…') : editing ? t('保存修改') : t('发布作品') }}
-        </button>
-      </div>
     </form>
-  </div>
+    <template #footer>
+      <button type="button" class="adm-btn" :disabled="busy" @click="close">{{ t('取消') }}</button>
+      <button v-if="editing && !detailReady && !loading" type="button" class="adm-btn" @click="loadDetail">{{ t('重试') }}</button>
+      <button type="submit" form="adm-work-form" class="adm-btn adm-btn-primary" :disabled="busy || loading || (editing && !detailReady)">
+        {{ busy ? t('保存中…') : editing ? t('保存修改') : t('发布作品') }}
+      </button>
+    </template>
+  </AdminDrawer>
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
+import { computed, onMounted, ref, watch } from 'vue';
+import AdminDrawer from '../ui/AdminDrawer.vue';
 import Select from '../ui/Select.vue';
 import { adminApi, errorMessage, MODEL_KIND_NAMES, type AdminWork, type FeedbackMessage } from '../../lib/admin';
 import { t } from '../../lib/i18n';
@@ -174,10 +176,6 @@ async function onLrcFile(event: Event) {
   lrc.value = text;
   message.value = null;
 }
-function onKeydown(event: KeyboardEvent) {
-  if (event.key === 'Escape') close();
-}
-
 async function loadDetail() {
   if (!props.work) return;
   loading.value = true;
@@ -203,11 +201,9 @@ async function loadDetail() {
   }
 }
 onMounted(async () => {
-  window.addEventListener('keydown', onKeydown);
   if (!props.work) return;
   await loadDetail();
 });
-onUnmounted(() => window.removeEventListener('keydown', onKeydown));
 
 async function submit() {
   if (busy.value || loading.value) return;

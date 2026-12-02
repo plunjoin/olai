@@ -65,20 +65,30 @@
           </tbody>
         </table>
       </div>
-      <div class="adm-card-head" style="margin-top: 20px"><div class="adm-card-title">{{ t('手动添加模型') }}</div></div>
-      <form class="adm-form-inline" @submit.prevent="add">
-        <input v-model="addition.upstreamId" class="adm-input" maxlength="200" :placeholder="t('上游模型 ID')" :aria-label="t('上游模型 ID')" />
-        <input v-model="addition.alias" class="adm-input" maxlength="60" :placeholder="t('显示别名')" :aria-label="t('显示别名')" />
-        <Select
-          v-model="addition.kind"
-          class-name="adm-select"
-          :aria-label="t('模型类型')"
-          :options="(data?.kinds ?? ['chat', 'image', 'video', 'music']).map(kind => ({ value: kind, label: MODEL_KIND_NAMES[kind] ?? kind }))"
-        />
-        <button type="submit" class="adm-btn">{{ t('添加') }}</button>
-      </form>
+      <div class="adm-card-head" style="margin-top: 20px">
+        <div class="adm-card-title">{{ t('手动添加模型') }}</div>
+        <button type="button" class="adm-btn" @click="additionOpen = true">{{ t('添加') }}</button>
+      </div>
       <p class="adm-note">{{ t('新增模型默认沿用当前全局档位价；保存后立即生效。停用的模型不再出现在用户端，但仍保留价格配置。手动添加的模型如果不在网关返回列表中，下次同步时会被移除。') }}</p>
     </section>
+
+    <AdminDrawer
+      v-if="additionOpen"
+      :title="t('手动添加模型')"
+      :subtitle="t('新增条目会加入当前草稿列表，仍需在列表顶部点击“保存修改”。')"
+      :message="additionFeedback"
+      @close="closeAddition"
+    >
+      <form id="adm-model-add-form" class="adm-form" @submit.prevent="add">
+        <label class="adm-field"><span>{{ t('上游模型 ID') }}</span><input v-model="addition.upstreamId" class="adm-input" maxlength="200" required /></label>
+        <label class="adm-field"><span>{{ t('显示别名') }}</span><input v-model="addition.alias" class="adm-input" maxlength="60" required /></label>
+        <label class="adm-field"><span>{{ t('模型类型') }}</span><Select v-model="addition.kind" class-name="adm-select" :options="(data?.kinds ?? ['chat', 'image', 'video', 'music']).map(kind => ({ value: kind, label: MODEL_KIND_NAMES[kind] ?? kind }))" /></label>
+      </form>
+      <template #footer>
+        <button type="button" class="adm-btn" @click="closeAddition">{{ t('取消') }}</button>
+        <button type="submit" form="adm-model-add-form" class="adm-btn adm-btn-primary">{{ t('添加') }}</button>
+      </template>
+    </AdminDrawer>
   </div>
 </template>
 
@@ -86,6 +96,7 @@
 import { computed, onMounted, ref, watch } from 'vue';
 import ModelPriceFields from './ModelPriceFields.vue';
 import Select from '../ui/Select.vue';
+import AdminDrawer from '../ui/AdminDrawer.vue';
 import { adminApi, errorMessage, MODEL_KIND_NAMES, type FeedbackMessage } from '../../lib/admin';
 import type { ModelPrices } from '../../lib/types';
 import { t } from '../../lib/i18n';
@@ -113,6 +124,9 @@ const message = ref<FeedbackMessage>(null);
 const error = ref('');
 const loading = ref(true);
 const addition = ref<{ upstreamId: string; alias: string; kind: ModelKindName }>({ upstreamId: '', alias: '', kind: 'chat' });
+const additionOpen = ref(false);
+const additionError = ref('');
+const additionFeedback = computed<FeedbackMessage>(() => additionError.value ? { tone: 'error', text: additionError.value } : null);
 const kindFilter = ref<'all' | ModelKindName>('all');
 const search = ref('');
 const kindCounts = computed(() => {
@@ -200,17 +214,19 @@ async function sync() {
   } catch (failure) { message.value = { tone: 'error', text: errorMessage(failure, '同步失败。') }; }
   finally { busy.value = ''; }
 }
+function closeAddition() { additionOpen.value = false; additionError.value = ''; }
 function add() {
   const upstreamId = addition.value.upstreamId.trim();
   const alias = addition.value.alias.trim();
-  if (!upstreamId || !alias) { message.value = { tone: 'error', text: t('请填写上游模型 ID 与别名。') }; return; }
-  if (draft.value.some(row => row.upstreamId === upstreamId)) { message.value = { tone: 'error', text: t('该模型已在列表中。') }; return; }
+  if (!upstreamId || !alias) { additionError.value = t('请填写上游模型 ID 与别名。'); return; }
+  if (draft.value.some(row => row.upstreamId === upstreamId)) { additionError.value = t('该模型已在列表中。'); return; }
   draft.value = [...draft.value, {
     upstreamId, displayName: null, alias, kind: addition.value.kind, enabled: true,
     prices: data.value?.defaults?.[addition.value.kind] ?? {},
     tiers: [...MODEL_TIERS[addition.value.kind]],
   }];
   addition.value = { upstreamId: '', alias: '', kind: 'chat' };
+  additionOpen.value = false; additionError.value = '';
   dirty.value = true; message.value = null;
 }
 watch(search, () => {});

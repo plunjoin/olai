@@ -180,6 +180,39 @@
 .adm-dialog h2 { font-size: 19px; letter-spacing: -.3px; }
 .adm-dialog .adm-feedback { margin: 0; }
 .adm-dialog-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 4px; }
+.adm-drawer-backdrop {
+  position: fixed; inset: 0; z-index: 60; display: flex; justify-content: flex-end;
+  background: rgb(18 25 48 / 48%); backdrop-filter: blur(2px);
+}
+.adm-drawer {
+  width: min(720px, 100%); height: 100%; display: flex; flex-direction: column;
+  background: var(--bg-surface); border-left: 1px solid var(--border-subtle);
+  box-shadow: -24px 0 70px rgb(18 25 48 / 24%); animation: adm-drawer-in .18s ease-out;
+}
+.adm-drawer-head {
+  display: flex; align-items: flex-start; justify-content: space-between; gap: 16px;
+  padding: 20px 24px 14px; border-bottom: 1px solid var(--border-subtle);
+}
+.adm-drawer-head h2 { font-size: 18px; letter-spacing: -.3px; }
+.adm-drawer-head p { margin: 4px 0 0; }
+.adm-drawer-close { min-width: 34px; padding: 4px 9px; font-size: 20px; line-height: 1; }
+.adm-drawer-body {
+  flex: 1; min-height: 0; overflow-y: auto; padding: 18px 24px 24px;
+  scrollbar-gutter: stable;
+}
+.adm-drawer-foot {
+  display: flex; align-items: center; justify-content: flex-end; gap: 10px; flex-wrap: wrap;
+  padding: 14px 24px; border-top: 1px solid var(--border-subtle); background: var(--bg-surface);
+}
+.adm-drawer-foot > .adm-note { flex: 1 1 260px; margin: 0; }
+@keyframes adm-drawer-in { from { transform: translateX(24px); opacity: .7; } to { transform: translateX(0); opacity: 1; } }
+@media (prefers-reduced-motion: reduce) {
+  .adm-drawer { animation: none; }
+}
+@media (max-width: 640px) {
+  .adm-drawer { width: 100%; }
+  .adm-drawer-head, .adm-drawer-body, .adm-drawer-foot { padding-left: 16px; padding-right: 16px; }
+}
 
 /* Admin entry lock: the console stays unusable until a custom entry is set. */
 .adm-entry-main { display: flex; align-items: center; justify-content: center; }

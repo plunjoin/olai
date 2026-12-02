@@ -1,11 +1,6 @@
 <template>
-  <div class="adm-dialog-backdrop" role="presentation" @click.self="close">
-    <form class="adm-dialog" role="dialog" aria-modal="true" aria-labelledby="adm-password-title" @submit.prevent="submit">
-      <h2 id="adm-password-title">{{ t('修改后台密码') }}</h2>
-      <p class="adm-note">{{ t('修改后其他设备上的后台登录会立即失效；门户账号密码不受影响。') }}</p>
-
-      <p v-if="message" class="adm-feedback" :data-tone="message.tone" role="status">{{ message.text }}</p>
-
+  <AdminDrawer :title="t('修改后台密码')" :subtitle="t('修改后其他设备上的后台登录会立即失效；门户账号密码不受影响。')" :busy="busy" :message="message" @close="close">
+    <form id="adm-password-form" class="adm-form" @submit.prevent="submit">
       <label class="adm-field">
         <span>{{ t('当前密码') }}</span>
         <input ref="currentInput" v-model="current" class="adm-input" type="password" name="current-password" autocomplete="current-password" required minlength="8" maxlength="128" :disabled="busy" />
@@ -18,17 +13,17 @@
         <span>{{ t('确认新密码') }}</span>
         <input v-model="confirmation" class="adm-input" type="password" name="confirm-password" autocomplete="new-password" required minlength="8" maxlength="128" :disabled="busy" />
       </label>
-
-      <div class="adm-dialog-actions">
-        <button type="button" class="adm-btn" :disabled="busy" @click="close">{{ t('完成') }}</button>
-        <button type="submit" class="adm-btn adm-btn-primary" :disabled="busy">{{ busy ? t('保存中…') : t('保存新密码') }}</button>
-      </div>
     </form>
-  </div>
+    <template #footer>
+      <button type="button" class="adm-btn" :disabled="busy" @click="close">{{ t('完成') }}</button>
+      <button type="submit" form="adm-password-form" class="adm-btn adm-btn-primary" :disabled="busy">{{ busy ? t('保存中…') : t('保存新密码') }}</button>
+    </template>
+  </AdminDrawer>
 </template>
 
 <script setup lang="ts">
-import { onMounted, onUnmounted, ref } from 'vue';
+import { onMounted, ref } from 'vue';
+import AdminDrawer from '../ui/AdminDrawer.vue';
 import { t } from '../../lib/i18n';
 
 const emit = defineEmits<{ close: [] }>();
@@ -41,10 +36,6 @@ const message = ref<{ tone: 'ok' | 'error'; text: string } | null>(null);
 
 function close() {
   if (!busy.value) emit('close');
-}
-
-function onKeydown(event: KeyboardEvent) {
-  if (event.key === 'Escape') close();
 }
 
 async function submit() {
@@ -83,9 +74,5 @@ async function submit() {
   }
 }
 
-onMounted(() => {
-  currentInput.value?.focus();
-  window.addEventListener('keydown', onKeydown);
-});
-onUnmounted(() => window.removeEventListener('keydown', onKeydown));
+onMounted(() => currentInput.value?.focus());
 </script>

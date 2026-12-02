@@ -263,6 +263,12 @@ const local: Record<string, string> = {
   '歌词不能超过 64000 个字符。': 'Lyrics can be at most 64,000 characters.',
   'LRC 歌词不能超过 64000 个字符。': 'LRC lyrics can be at most 64,000 characters.',
   'LRC 文件不能超过 256 KB。': 'The LRC file must be at most 256 KB.',
+  // Admin forms
+  '系统设置': 'System settings',
+  '配置项目': 'Configuration',
+  '修改后点击底部保存；密钥类配置留空表示保持原值。': 'Edit values below and save from the footer; leave secrets blank to keep the current value.',
+  '手动添加模型': 'Add model manually',
+  '新增条目会加入当前草稿列表，仍需在列表顶部点击“保存修改”。': 'The new entry is added to the draft list; click “Save changes” at the top when done.',
   // Prompt presets
   '预设提示词': 'Prompt presets',
   '角色与提示词风格': 'Personas and prompt styles',

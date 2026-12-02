@@ -47,9 +47,14 @@
       </div>
     </section>
 
-    <section v-if="editor" class="adm-card">
-      <div class="adm-card-head"><div class="adm-card-title">{{ editor.id ? t('编辑预设') : t('新增预设') }}</div></div>
-      <p v-if="editorError" class="adm-feedback" data-tone="error" role="alert">{{ editorError }}</p>
+    <AdminDrawer
+      v-if="editor"
+      :title="editor.id ? t('编辑预设') : t('新增预设')"
+      :subtitle="SCOPE_LABEL[editor.scope]"
+      :busy="busy === 'save'"
+      :message="editorFeedback"
+      @close="editor = null"
+    >
       <div class="adm-form-grid">
         <label class="adm-field"><span>{{ t('中文名称') }}</span><input v-model="editor.form.nameZh" class="adm-input" maxlength="20" /></label>
         <label class="adm-field"><span>{{ t('英文名称') }}</span><input v-model="editor.form.nameEn" class="adm-input" maxlength="20" /></label>
@@ -60,40 +65,52 @@
         <label class="adm-field adm-field-wide"><span>{{ t('正文') }}</span><textarea v-model="editor.form.prompt" class="adm-textarea" rows="8" :maxlength="maxPrompt(editor.scope)" /></label>
         <label class="adm-field adm-field-wide"><span>{{ t('开场白（每行一条，最多四条）') }}</span><textarea v-model="editor.startersText" class="adm-textarea" rows="4" /></label>
       </div>
-      <div class="adm-form-inline">
+      <template #footer>
         <button type="button" class="adm-btn" :disabled="Boolean(busy)" @click="editor = null">{{ t('取消') }}</button>
         <button type="button" class="adm-btn" :disabled="Boolean(busy)" @click="openTestFromEditor">{{ t('试运行') }}</button>
         <button type="button" class="adm-btn adm-btn-primary" :disabled="Boolean(busy)" @click="saveEditor">{{ busy === 'save' ? t('保存中…') : t('保存修改') }}</button>
-      </div>
-    </section>
+      </template>
+    </AdminDrawer>
 
-    <section v-if="tester" class="adm-card">
-      <div class="adm-card-head"><div class="adm-card-title">{{ t('试运行') }}</div></div>
-      <p v-if="testerError" class="adm-feedback" data-tone="error" role="alert">{{ testerError }}</p>
-      <label class="adm-field adm-field-wide"><span>{{ t('正文') }}</span><textarea v-model="tester.prompt" class="adm-textarea" rows="8" :maxlength="maxPrompt(tester.scope)" /></label>
-      <label class="adm-field adm-field-wide"><span>{{ t('测试消息') }}</span><textarea v-model="tester.message" class="adm-textarea" rows="3" maxlength="10000" /></label>
-      <div class="adm-form-inline" style="margin-top: 8px">
+    <AdminDrawer
+      v-if="tester"
+      :title="t('试运行')"
+      :subtitle="SCOPE_LABEL[tester.scope]"
+      :busy="busy === 'test'"
+      :message="testerFeedback"
+      @close="tester = null"
+    >
+      <label class="adm-field"><span>{{ t('正文') }}</span><textarea v-model="tester.prompt" class="adm-textarea" rows="8" :maxlength="maxPrompt(tester.scope)" /></label>
+      <label class="adm-field" style="margin-top: 12px"><span>{{ t('测试消息') }}</span><textarea v-model="tester.message" class="adm-textarea" rows="3" maxlength="10000" /></label>
+      <div v-if="tester.reply" class="adm-note" style="margin-top: 12px"><strong>{{ t('回复') }}</strong><pre class="adm-pre">{{ tester.reply }}</pre></div>
+      <template #footer>
         <button type="button" class="adm-btn" :disabled="Boolean(busy)" @click="tester = null">{{ t('关闭') }}</button>
         <button type="button" class="adm-btn adm-btn-primary" :disabled="Boolean(busy)" @click="runTest">{{ busy === 'test' ? t('运行中…') : t('运行') }}</button>
-      </div>
-      <div v-if="tester.reply" class="adm-note" style="margin-top: 10px"><strong>{{ t('回复') }}</strong><pre class="adm-pre">{{ tester.reply }}</pre></div>
-    </section>
+      </template>
+    </AdminDrawer>
 
-    <section v-if="history" class="adm-card">
-      <div class="adm-card-head"><div class="adm-card-title">{{ t('历史版本') }}</div></div>
-      <p v-if="historyError" class="adm-feedback" data-tone="error" role="alert">{{ historyError }}</p>
+    <AdminDrawer
+      v-if="history"
+      :title="t('历史版本')"
+      :busy="busy === 'history'"
+      :message="historyFeedback"
+      @close="history = null"
+    >
       <p v-if="!history.versions.length" class="adm-empty">{{ t('还没有历史版本。') }}</p>
       <div v-for="version in history.versions" :key="version.id" class="adm-setting-group">
         <div class="adm-card-sub">v{{ version.version }} · {{ version.editor }} · {{ adminWhen(version.createdAt) }}</div>
         <pre class="adm-pre">{{ version.prompt }}</pre>
       </div>
-      <div class="adm-form-inline"><button type="button" class="adm-btn" :disabled="Boolean(busy)" @click="history = null">{{ t('关闭') }}</button></div>
-    </section>
+      <template #footer>
+        <button type="button" class="adm-btn" :disabled="Boolean(busy)" @click="history = null">{{ t('关闭') }}</button>
+      </template>
+    </AdminDrawer>
   </div>
 </template>
 
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue';
+import AdminDrawer from '../ui/AdminDrawer.vue';
 import { adminApi, adminWhen, errorMessage, type FeedbackMessage } from '../../lib/admin';
 import { t } from '../../lib/i18n';
 
@@ -131,6 +148,9 @@ const tester = ref<TesterState | null>(null);
 const testerError = ref('');
 const history = ref<HistoryState | null>(null);
 const historyError = ref('');
+const editorFeedback = computed<FeedbackMessage>(() => editorError.value ? { tone: 'error', text: editorError.value } : null);
+const testerFeedback = computed<FeedbackMessage>(() => testerError.value ? { tone: 'error', text: testerError.value } : null);
+const historyFeedback = computed<FeedbackMessage>(() => historyError.value ? { tone: 'error', text: historyError.value } : null);
 
 function emptyForm(): PresetForm {
   return { nameZh: '', nameEn: '', summaryZh: '', summaryEn: '', prompt: '', starters: [], enabled: true, sortOrder: 0 };
@@ -158,6 +178,7 @@ async function loadAll() {
 function openCreate(scope: PresetScope) {
   tester.value = null; history.value = null; editorError.value = '';
   editor.value = { id: '', scope, form: emptyForm(), startersText: '' };
+  message.value = null;
 }
 function openEdit(preset: PromptPreset) {
   tester.value = null; history.value = null; editorError.value = '';
