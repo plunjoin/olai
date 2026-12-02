@@ -100,6 +100,9 @@
 .workspace-redesign .model-select { border: 1px solid #e6e6e4; background: #fff; border-radius: 999px; padding: 4px 12px; min-height: 30px; font-size: 12px; color: #64676c; max-width: 220px; }
 .workspace-redesign .model-select:hover { border-color: #d8d8d5; background: #fafaf9; color: #252628; }
 .workspace-redesign .model-select[aria-expanded="true"] { border-color: #cfcfcb; background: #fff; color: #252628; }
+.workspace-redesign .preset-starters { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 8px; }
+.workspace-redesign .preset-starters button { max-width: 100%; padding: 5px 10px; border: 1px solid #e3e3e0; border-radius: 999px; background: #fff; color: #64676c; font-size: 11px; line-height: 1.35; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.workspace-redesign .preset-starters button:hover { border-color: #cfcfcb; background: #fafaf9; color: #252628; }
 .workspace-redesign .send-button, .workspace-redesign .primary-button { background: #315bd6; color: white; border: 1px solid transparent; box-shadow: none; border-radius: 8px; font-weight: 500; }
 .workspace-redesign .send-button { width: 36px; height: 36px; }
 .workspace-redesign .primary-button:hover, .workspace-redesign .send-button:hover { background: #264cb9; transform: none; box-shadow: none; }

@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -18,6 +19,8 @@ import (
 	"olai/internal/secure"
 	"olai/internal/store"
 )
+
+var presetPublicIDRE = regexp.MustCompile(`^prs_[a-f0-9]{24}$`)
 
 // proxyContext carries one proxied request through parsing, quota, the upstream
 // call and the response. The closures mutate reservedKey, charged and
@@ -31,7 +34,7 @@ type proxyContext struct {
 	peerIP       string
 	generation   *ai.GenerationRequest
 	selection    *models.Choice
-	usesPreset   bool
+	usesPreset   []string
 	upstreamPath string
 	videoContent bool
 	publicTaskID string
@@ -43,7 +46,14 @@ type proxyContext struct {
 }
 
 func (s *Server) handleProxy(w http.ResponseWriter, r *http.Request) {
-	timeoutCtx, cancel := context.WithTimeout(r.Context(), 180*time.Second)
+	// Flow Music holds the request until both song versions finish, which the
+	// gateway documents as one to three minutes and asks clients to allow five.
+	// The shared 180 second budget would refund a song that is still rendering.
+	limit := 180 * time.Second
+	if r.PathValue("kind") == "music" {
+		limit = 360 * time.Second
+	}
+	timeoutCtx, cancel := context.WithTimeout(r.Context(), limit)
 	defer cancel()
 	pc := &proxyContext{w: w, r: r, timeoutCtx: timeoutCtx}
 	defer func() {
@@ -232,24 +242,48 @@ func (s *Server) proxyRequest(pc *proxyContext) bool {
 			pc.selection = choice
 		}
 	}
-	var memories []string
-	if path == "chat/completions" && user != nil {
-		if action, _ := input["action"].(string); action == "" || action == "chat" {
-			memories, _ = s.DB.ChatMemories(pc.timeoutCtx, user.ID)
+	var chatCtx ai.ChatContext
+	if path == "chat/completions" {
+		action, _ := input["action"].(string)
+		if action != "" && action != "chat" {
+			if _, exists := input["presetId"]; exists {
+				writeError(w, http.StatusBadRequest, "所选预设不可用，已改用默认角色。")
+				return false
+			}
+		} else {
+			presetID, _ := input["presetId"].(string)
+			if presetID != "" && !presetPublicIDRE.MatchString(presetID) {
+				writeError(w, http.StatusBadRequest, "所选预设不可用，已改用默认角色。")
+				return false
+			}
+			if presetID != "" {
+				preset, err := s.DB.PresetByPublicID(pc.timeoutCtx, presetID)
+				if err != nil || preset.Scope != store.PresetScopeChat || !preset.Enabled {
+					writeError(w, http.StatusBadRequest, "所选预设不可用，已改用默认角色。")
+					return false
+				}
+				if preset.OwnerID != "" && (user == nil || preset.OwnerID != user.ID) {
+					writeError(w, http.StatusBadRequest, "所选预设不可用，已改用默认角色。")
+					return false
+				}
+				chatCtx.Persona = preset.Prompt
+				chatCtx.Redactable = preset.OwnerID == ""
+			}
+			if user != nil {
+				chatCtx.Memories, _ = s.DB.ChatMemories(pc.timeoutCtx, user.ID)
+			}
 		}
+	} else if _, exists := input["presetId"]; exists {
+		writeError(w, http.StatusBadRequest, "所选预设不可用，已改用默认角色。")
+		return false
 	}
-	generation, err := s.AI.Build(path, input, pc.selection, s.Pricing, memories)
+	generation, err := s.AI.Build(path, input, pc.selection, s.Pricing, chatCtx)
 	if err != nil {
 		s.proxyError(w, err, false, pc.timeoutCtx, r)
 		return false
 	}
 	pc.generation = generation
-	if action, ok := input["action"].(string); ok && action != "" && action != "chat" {
-		pc.usesPreset = true
-	}
-	if generation.Kind != "" {
-		pc.usesPreset = true
-	}
+	pc.usesPreset = generation.PrivatePrompts
 	if extend, exists := input["extendFrom"]; exists {
 		text, ok := extend.(string)
 		if generation.Path != "videos" || !ok {
@@ -431,7 +465,7 @@ func (s *Server) proxyRespond(pc *proxyContext, upstream *http.Response, setMode
 	w, r := pc.w, pc.r
 	generation := pc.generation
 	contentType := upstream.Header.Get("Content-Type")
-	privatePrompts := []string{}
+	privatePrompts := append([]string{}, pc.usesPreset...)
 	if generation != nil {
 		for _, item := range []map[string]any{generation.Payload, fallbackPayload(generation.Fallback)} {
 			if item == nil {
@@ -442,32 +476,6 @@ func (s *Server) proxyRespond(pc *proxyContext, upstream *http.Response, setMode
 			}
 			if input, ok := item["input"].(string); ok {
 				privatePrompts = append(privatePrompts, input)
-			}
-			if messages, ok := item["messages"].([]any); ok {
-				for _, raw := range messages {
-					message, _ := raw.(map[string]any)
-					if message == nil {
-						continue
-					}
-					role, _ := message["role"].(string)
-					if role != "system" && !pc.usesPreset {
-						continue
-					}
-					switch content := message["content"].(type) {
-					case string:
-						privatePrompts = append(privatePrompts, content)
-					case []any:
-						for _, part := range content {
-							piece, _ := part.(map[string]any)
-							if piece == nil || piece["type"] != "text" {
-								continue
-							}
-							if text, ok := piece["text"].(string); ok {
-								privatePrompts = append(privatePrompts, text)
-							}
-						}
-					}
-				}
 			}
 		}
 	}

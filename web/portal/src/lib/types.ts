@@ -11,7 +11,7 @@ export interface Message {
   images?: { url: string; name: string }[];
   files?: string[];
 }
-export interface Conversation { id: string; title: string; messages: Message[]; createdAt: number; updatedAt: number; kind?: ConversationKind }
+export interface Conversation { id: string; title: string; messages: Message[]; createdAt: number; updatedAt: number; kind?: ConversationKind; presetId?: string }
 export interface CreationMeta { requestId?: string; conversationId?: string; revisionOf?: string; version?: number }
 /** Which editable fields the work-info dialog actually changed. */
 export interface WorkMetaChange { title: boolean; prompt: boolean }

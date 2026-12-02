@@ -124,6 +124,9 @@
                 <button v-else type="button" class="secondary-button small" @click="discardOptimized">{{ t('关闭') }}</button>
               </div>
             </div>
+            <div v-if="!kind && selectedPresetStarters.length && !chatMessages.length" class="preset-starters">
+              <button v-for="starter in selectedPresetStarters" :key="starter" type="button" @click="useSuggestion(starter)">{{ starter }}</button>
+            </div>
             <textarea
               ref="composerRef"
               v-model="input"
@@ -150,6 +153,7 @@
                   <span>{{ optimizing ? t('正在优化…') : t('优化提示词') }}</span>
                 </button>
                 <Select v-if="!kind && models.length" v-model="selectedModel" class-name="model-select" :aria-label="t('切换对话模型')" :options="[{ value: '', label: t('默认模型') }, ...models.map(model => ({ value: model.id, label: model.name }))]" />
+                <Select v-if="!kind" v-model="selectedPreset" class-name="model-select" :aria-label="t('切换角色')" :options="[{ value: '', label: t('默认角色') }, ...chatPresets.map(preset => ({ value: preset.id, label: preset.name }))]" />
               </div>
               <button v-if="kind" type="button" class="primary-button composer-generate" :aria-label="revisionLabel || t('生成{mode}', { mode: modeName })" :disabled="mediaLocked || !mediaState.hasInput" @click="send">
                 <LoaderCircle v-if="mediaLocked" :size="15" class="spin" /><Sparkles v-else :size="15" />
@@ -203,11 +207,13 @@ import Select from './ui/Select.vue';
 import { publicServiceError } from '../lib/api';
 import { ATTACHMENT_ACCEPT, AttachmentError, MAX_ATTACHMENTS, attachmentPrompt, attachmentThumbnail, readComposerAttachment, releaseAllAttachments, releaseAttachment, type ComposerAttachment } from '../lib/attachments';
 import { t } from '../lib/i18n';
+import { loadChatPresets, type ChatPreset } from '../lib/presets';
 import { loadSuggestions, type PromptSuggestion } from '../lib/suggestions';
 import type { Asset, MediaKind } from '../lib/types';
 import { downloadBlob, notify, uid } from '../composables/ui';
 import { usePromptOptimizer } from '../composables/promptOptimizer';
 import { account, activeConversation, assets, chatBusy, kindBusy, modelCatalog, modelSelection, sendMessage, startCreation, status, stopChat } from '../composables/studio';
+import { saveConversation } from '../composables/studioState';
 
 interface MediaComposerState { locked: boolean; hasInput: boolean; composingSong: boolean }
 interface SentRequest {
@@ -237,6 +243,16 @@ const selectedModel = computed({
   get: () => modelSelection.value.chat || '',
   set: value => { modelSelection.value = { ...modelSelection.value, chat: value }; },
 });
+const chatPresets = ref<ChatPreset[]>([]);
+const selectedPreset = computed({
+  get: () => activeConversation.value?.presetId || '',
+  set: value => {
+    const conversation = activeConversation.value;
+    if (!conversation) return;
+    saveConversation({ ...conversation, presetId: value || undefined });
+  },
+});
+const selectedPresetStarters = computed(() => chatPresets.value.find(preset => preset.id === selectedPreset.value)?.starters || []);
 const modeName = computed(() => props.kind === 'image' ? t('图像') : props.kind === 'video' ? t('视频') : t('音乐'));
 const modeIcon = computed(() => props.kind === 'image' ? ImageIcon : props.kind === 'video' ? Video : Music2);
 const input = ref('');
@@ -416,6 +432,7 @@ onMounted(() => {
   void loadSuggestions().then(items => {
     if (items.length) suggestions.value = items;
   });
+  void loadChatPresets().then(items => { chatPresets.value = items; });
   narrowQuery = window.matchMedia('(max-width: 900px)');
   narrow.value = narrowQuery.matches;
   narrowQuery.addEventListener('change', updateNarrow);

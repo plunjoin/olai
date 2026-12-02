@@ -149,12 +149,30 @@ export async function sendMessage(text: string, retryId?: string) {
   saveConversation(running);
   let saveTimer: ReturnType<typeof setTimeout> | undefined;
   try {
-    await chat(history, settings.value.temperature, controller.signal, delta => {
-      assistant.content += delta;
-      running = { ...running, updatedAt: Date.now(), messages: [...history, { ...assistant }] };
-      saveConversation(running, false);
-      if (!saveTimer) saveTimer = setTimeout(() => { void put('conversations', running).catch(persistError); saveTimer = undefined; }, 500);
-    }, modelSelection.value.chat || undefined);
+    const send = (presetId?: string) => chat(
+      history, settings.value.temperature, controller.signal,
+      delta => {
+        assistant.content += delta;
+        running = { ...running, updatedAt: Date.now(), messages: [...history, { ...assistant }] };
+        saveConversation(running, false);
+        if (!saveTimer) saveTimer = setTimeout(() => { void put('conversations', running).catch(persistError); saveTimer = undefined; }, 500);
+      },
+      modelSelection.value.chat || undefined, presetId,
+    );
+    try {
+      await send(running.presetId);
+    } catch (error) {
+      const err = error as Error & { status?: number };
+      if (running.presetId && err.status === 400 && err.message === '所选预设不可用，已改用默认角色。') {
+        running = { ...running, presetId: undefined };
+        saveConversation(running);
+        assistant.content = '';
+        notify(t('所选角色已失效，已改用默认角色。'));
+        await send(undefined);
+      } else {
+        throw error;
+      }
+    }
     if (!assistant.content.trim()) throw new Error(t('暂未收到回答，请重新尝试。'));
     if (account.value.user && memoryState.value.enabled && memoryState.value.autoCapture) {
       const recent: Pick<Message, 'role' | 'content' | 'error'>[] = [

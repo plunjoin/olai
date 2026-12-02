@@ -53,6 +53,10 @@ const local: Record<string, string> = {
   '现在就能用，无需安装': 'Available now, no install needed',
   '打开 Olai': 'Open Olai',
   '更新说明': 'Release notes',
+  // Chat presets
+  '切换角色': 'Switch persona',
+  '默认角色': 'Default persona',
+  '所选角色已失效，已改用默认角色。': 'The selected persona is no longer available; switched to the default.',
 };
 
 export default { ...shared, ...local };

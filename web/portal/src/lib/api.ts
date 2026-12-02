@@ -69,9 +69,9 @@ export async function consumeSSE(body: ReadableStream<Uint8Array>, onText: (text
     }
   } finally { await reader.cancel().catch(() => {}); reader.releaseLock(); }
 }
-export async function chat(messages: Message[], temperature: number, signal: AbortSignal, onText: (text: string) => void, modelId?: string) {
+export async function chat(messages: Message[], temperature: number, signal: AbortSignal, onText: (text: string) => void, modelId?: string, presetId?: string) {
   const response = await request('chat/completions', { method: 'POST', signal,
-    body: JSON.stringify({ action: 'chat', stream: true, temperature, messages: messages.filter(m => m.content && !m.error).map(({role,content}) => ({role,content})), ...(modelId ? { modelId } : {}) }),
+    body: JSON.stringify({ action: 'chat', stream: true, temperature, messages: messages.filter(m => m.content && !m.error).map(({role,content}) => ({role,content})), ...(modelId ? { modelId } : {}), ...(presetId ? { presetId } : {}) }),
   });
   if (response.headers.get('content-type')?.includes('application/json')) {
     const json = await response.json();
@@ -180,7 +180,7 @@ export function extractAudiosFromContent(content: string): ExtractedMedia[] {
         }
       }
     } else if (/^https?:\/\/[^\s<>"')]+?\.(?:mp3|wav|ogg|aac|m4a|flac)(?:\?[^\s<>"')]*)?/i.test(link)) {
-      results.push({ url: link, mime: 'audio/mpeg', alt });
+      results.push({ url: link, mime: mimeFromAudioURL(link), alt });
     }
   }
 
@@ -209,7 +209,7 @@ export function extractAudiosFromContent(content: string): ExtractedMedia[] {
       if (!matchedLinks.has(match[0])) {
         results.push({
           url: match[0],
-          mime: 'audio/mpeg',
+          mime: mimeFromAudioURL(match[0]),
         });
       }
     }
@@ -284,12 +284,12 @@ export function mediaOutputs(json: any, kind: 'image' | 'music' | 'video'): { ur
     if (chatOutputs.length > 0) return chatOutputs;
   }
 
-  // upstream 模式 (POST /v1/images/generations 或 /v1/audio/speech) 输出提取
+  // data[] from /v1/images/generations, /v1/music/generations and video tasks
   const rows = Array.isArray(json.data) ? json.data : Array.isArray(json.output) ? json.output : [json.output || json];
   return rows.map((row: any) => ({
-    url: typeof row === 'string' ? row : row.url || row.video_url || row.audio_url || row.image_url || row.audio?.url,
+    url: typeof row === 'string' ? row : row.url || row.video_url || row.audio_url || row.wav_url || row.image_url || row.audio?.url,
     base64: row.b64_json || row.video_base64 || row.audio_base64 || row.audio?.data,
-    mime: row.mime_type || (kind === 'image' ? 'image/png' : kind === 'video' ? 'video/mp4' : 'audio/mpeg'),
+    mime: row.mime_type || (kind === 'image' ? 'image/png' : kind === 'video' ? 'video/mp4' : mimeFromAudioURL(typeof row === 'string' ? row : row.url || row.audio_url || row.wav_url || '')),
   })).filter((row: { url?: string; base64?: string }) => row.url || row.base64);
 }
 
@@ -309,14 +309,24 @@ export async function generateImage({ prompt, mode, size, aspectRatio = 'auto', 
   const count = IMAGE_COUNTS.includes(n) ? n : 1;
   return request('generate/image', { method: 'POST', signal, body: JSON.stringify({ prompt, mode, size, aspectRatio, imageSize, reasoningEffort, n: count, ...(images?.length ? { referenceImages: images } : {}), ...context }) });
 }
+/** Flow Music returns m4a (audio/mp4) and wav clips; the extension is the only hint when the gateway omits mime_type. */
+function mimeFromAudioURL(url: string): string {
+  const path = url.split('?')[0].toLowerCase();
+  if (path.endsWith('.m4a') || path.endsWith('.mp4')) return 'audio/mp4';
+  if (path.endsWith('.wav')) return 'audio/wav';
+  if (path.endsWith('.aac')) return 'audio/aac';
+  if (path.endsWith('.flac')) return 'audio/flac';
+  if (path.endsWith('.ogg')) return 'audio/ogg';
+  return 'audio/mpeg';
+}
+
 export interface GenerateAudioOptions {
-  prompt: string; voice?: string; speed?: number;
-  responseFormat?: string; duration?: number; song?: import('./types').SongDraft;
+  prompt: string; duration?: number; song?: import('./types').SongDraft;
   signal?: AbortSignal; context?: Record<string, unknown>;
 }
-/** The music engine mode and the local voice/path extras are server settings; the browser only sends the request. */
-export function generateAudio({ prompt, duration, song, voice, speed, responseFormat, signal, context }: GenerateAudioOptions): Promise<Response> {
-  return request('generate/music', { method: 'POST', signal, body: JSON.stringify({ prompt, duration, song, voice, speed, responseFormat, ...context }) });
+/** Flow Music reads prompt, lyrics and duration. Voice and response format are speech-endpoint fields and are not sent. */
+export function generateAudio({ prompt, duration, song, signal, context }: GenerateAudioOptions): Promise<Response> {
+  return request('generate/music', { method: 'POST', signal, body: JSON.stringify({ prompt, duration, song, ...context }) });
 }
 export async function generateVideo({ prompt, options, signal, inputImage, extendFrom, context }: {
   prompt: string; options: Record<string, string | number>; signal?: AbortSignal; mode?: VideoEngineMode;

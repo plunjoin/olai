@@ -19,6 +19,7 @@ const local: Record<string, string> = {
   '当前已登录其他账号，请先退出后再用 Google 登录。': 'A different account is currently signed in. Sign out, then sign in with Google.',
   '此账号使用 Google 登录，请继续用 Google 登录。': 'This account signs in with Google. Continue with Google.',
   '此账号使用第三方登录，请继续使用对应的第三方方式登录。': 'This account uses a third-party sign-in. Continue with the same provider.',
+  '所选预设不可用，已改用默认角色。': 'The selected preset is unavailable; the default persona will be used.',
 };
 
 export default { ...shared, ...local };
