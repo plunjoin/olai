@@ -151,6 +151,7 @@
             </div>
 
             <MemoryPanel :cloud="Boolean(user)" variant="account" />
+            <RolePanel :cloud="Boolean(user)" variant="account" />
           </div>
         </template>
       </main>
@@ -176,6 +177,7 @@ import BannerEditor from '../components/BannerEditor.vue';
 import DialogHost from '../components/DialogHost.vue';
 import MemoryPanel from '../components/MemoryPanel.vue';
 import ProfileDialog from '../components/ProfileDialog.vue';
+import RolePanel from '../components/RolePanel.vue';
 import PlazaRail from '../components/plaza/PlazaRail.vue';
 import { accountRequest, type AccountState } from '../lib/account';
 import { flushStorage, initializeStorage, syncGuestRecords } from '../lib/storage';

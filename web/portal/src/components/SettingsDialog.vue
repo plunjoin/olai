@@ -20,6 +20,7 @@
         </div>
 
         <MemoryPanel :cloud="cloud" />
+        <RolePanel :cloud="cloud" />
 
         <div class="settings-section">
           <h3><Languages :size="16" />{{ t('语言') }}</h3>
@@ -53,6 +54,7 @@ import { Check, Languages, ShieldCheck, X } from 'lucide-vue-next';
 import AppDialog from './AppDialog.vue';
 import BrandLogo from './BrandLogo.vue';
 import MemoryPanel from './MemoryPanel.vue';
+import RolePanel from './RolePanel.vue';
 import type { Settings } from '../lib/types';
 import { getLocalePreference, LOCALES, matchLocale, setLocalePreference, t, type LocalePreference } from '../lib/i18n';
 import { loadStatus, invalidateStatus } from '../lib/status';
