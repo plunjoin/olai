@@ -173,6 +173,8 @@ const local: Record<string, string> = {
   '公开加入时间': 'Show join date',
   '公开关注数': 'Show follow counts',
   '允许私信': 'Allow messages',
+  '个人主页可见性': 'Profile visibility',
+  '账号操作': 'Account actions',
   '保存中…': 'Saving…',
   '保存隐私设置': 'Save privacy',
   '查看我的主页': 'View my profile',

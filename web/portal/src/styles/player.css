@@ -15,8 +15,8 @@
   fill: none;
   stroke-width: 2.6;
 }
-.audio-progress-ring .ring-track { stroke: rgba(34, 44, 81, 0.13); }
-.audio-progress-ring .ring-value {
+.audio-progress-ring .fv-progress-ring-track { stroke: rgba(34, 44, 81, 0.13); }
+.audio-progress-ring .fv-progress-ring-value {
   stroke: var(--accent-lime);
   stroke-linecap: round;
   transition: stroke-dashoffset 0.25s linear;
@@ -206,8 +206,8 @@
 }
 .audio-stage-cover img { display: block; width: 100%; height: 100%; object-fit: cover; }
 .audio-stage-cover.is-spinning { animation: spinRecord 20s linear infinite; }
-.audio-stage-ring .ring-track { stroke: rgba(255, 255, 255, 0.16); }
-.audio-stage-ring .ring-value { stroke: #aab7ff; }
+.audio-stage-ring .fv-progress-ring-track { stroke: rgba(255, 255, 255, 0.16); }
+.audio-stage-ring .fv-progress-ring-value { stroke: #aab7ff; }
 .audio-stage-now { position: relative; z-index: 1; text-align: center; max-width: min(100%, 520px); padding: 0 10px; }
 .audio-stage-badge {
   font-size: 0.62rem;
@@ -931,5 +931,5 @@ video.hover-preview-video { width: 100%; height: 100%; object-fit: cover; displa
 @media (prefers-reduced-motion: reduce) {
   .audio-disc-cover.is-spinning, .audio-stage-cover.is-spinning,
   .audio-stage-eq span, .audio-stage-side, .audio-stage-backdrop { animation: none !important; }
-  .floating-audio-disc-wrap, .audio-disc-controls, .audio-progress-ring .ring-value { transition: none !important; }
+  .floating-audio-disc-wrap, .audio-disc-controls, .audio-progress-ring .fv-progress-ring-value { transition: none !important; }
 }

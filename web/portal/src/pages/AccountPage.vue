@@ -57,7 +57,7 @@
                   </div>
                 </dl>
 
-                <div class="profile-actions">
+                <ButtonGroup class-name="profile-actions" :aria-label="t('账号操作')">
                   <button type="button" class="primary-button" :disabled="busy" @click="profileNote = ''; editing = true">
                     <Pencil :size="15" />{{ t('编辑资料') }}
                   </button>
@@ -67,7 +67,7 @@
                   <button type="button" class="text-button" :disabled="busy" @click="logout">
                     <LogOut :size="15" />{{ busy ? t('请稍候…') : t('退出登录') }}
                   </button>
-                </div>
+                </ButtonGroup>
               </div>
             </div>
           </section>
@@ -123,14 +123,12 @@
                   <label class="account-privacy-field">{{ t('主页地址') }}<input v-model="privacy.handle" maxlength="20" :aria-label="t('主页地址')" placeholder="river" /></label>
                   <label class="account-privacy-field">{{ t('简介') }}<textarea v-model="privacy.bio" maxlength="160" :aria-label="t('简介')" /></label>
                   <label class="account-privacy-field">{{ t('个人网址') }}<input v-model="privacy.website" maxlength="200" :aria-label="t('个人网址')" placeholder="https://" /></label>
-                  <div class="account-privacy-switches">
-                    <label><input v-model="privacy.showWorks" type="checkbox" />{{ t('公开作品') }}</label>
-                    <label><input v-model="privacy.showFavorites" type="checkbox" />{{ t('公开收藏') }}</label>
-                    <label><input v-model="privacy.showBio" type="checkbox" />{{ t('公开简介与网址') }}</label>
-                    <label><input v-model="privacy.showJoined" type="checkbox" />{{ t('公开加入时间') }}</label>
-                    <label><input v-model="privacy.showFollows" type="checkbox" />{{ t('公开关注数') }}</label>
-                    <label><input v-model="privacy.allowMessages" type="checkbox" />{{ t('允许私信') }}</label>
-                  </div>
+                  <CheckboxGroup
+                    v-model="privacyVisibility"
+                    class-name="account-privacy-switches"
+                    :aria-label="t('个人主页可见性')"
+                    :options="privacyOptions"
+                  />
                   <div class="account-sync-actions">
                     <button type="button" class="secondary-button" :disabled="privacyBusy" @click="savePrivacy">{{ privacyBusy ? t('保存中…') : t('保存隐私设置') }}</button>
                     <RouterLink v-if="privacy.handle" class="secondary-button" :to="`/u/${privacy.handle}`">{{ t('查看我的主页') }}</RouterLink>
@@ -171,6 +169,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue';
+import { ButtonGroup, CheckboxGroup } from 'familiar-vue/forms';
 import { ArrowLeft, Check, CircleAlert, CircleCheck, Copy, Images, ImageUp, LayoutGrid, LogOut, Pencil, RefreshCw, Sparkles, X } from 'lucide-vue-next';
 import AccountAvatar from '../components/AccountAvatar.vue';
 import BannerEditor from '../components/BannerEditor.vue';
@@ -188,6 +187,22 @@ import { clearToast, toastText } from '../composables/ui';
 
 const account = ref<AccountState | null>(null);
 const privacy = ref<PrivacySettings>({ handle: '', bio: '', website: '', showWorks: true, showFavorites: false, showBio: true, showJoined: true, showFollows: true, allowMessages: true, banner: '' });
+const privacyOptions = computed(() => [
+  { value: 'showWorks', label: t('公开作品') },
+  { value: 'showFavorites', label: t('公开收藏') },
+  { value: 'showBio', label: t('公开简介与网址') },
+  { value: 'showJoined', label: t('公开加入时间') },
+  { value: 'showFollows', label: t('公开关注数') },
+  { value: 'allowMessages', label: t('允许私信') },
+]);
+const privacyVisibility = computed({
+  get: () => privacyOptions.value.filter(option => privacy.value[option.value as keyof PrivacySettings]).map(option => option.value),
+  set: values => {
+    for (const option of privacyOptions.value) {
+      privacy.value[option.value as keyof PrivacySettings] = values.includes(option.value) as never;
+    }
+  },
+});
 const privacyBusy = ref(false);
 const privacyNote = ref('');
 const error = ref('');

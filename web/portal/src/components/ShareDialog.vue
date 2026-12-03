@@ -41,20 +41,20 @@
       <div class="share-divider" />
 
       <section class="share-people" :aria-label="t('分享给站内用户')">
-        <label class="share-search">
-          <Search :size="18" aria-hidden="true" />
-          <input
-            v-model="query"
-            type="search"
-            :placeholder="t('搜索用户')"
-            :aria-label="t('搜索用户')"
-            :disabled="!signedIn"
-            :data-dialog-focus="signedIn ? true : undefined"
-            autocomplete="off"
-            spellcheck="false"
-          />
-          <LoaderCircle v-if="peopleLoading" :size="16" class="spin" :aria-label="t('正在搜索用户…')" />
-        </label>
+        <SearchField
+          v-model="query"
+          class-name="share-search"
+          :placeholder="t('搜索用户')"
+          :aria-label="t('搜索用户')"
+          :disabled="!signedIn"
+          :loading="peopleLoading"
+          input-class-name="share-search-input"
+          :dialog-focus="signedIn"
+        >
+          <template #loading>
+            <LoaderCircle :size="16" class="spin" :aria-label="t('正在搜索用户…')" />
+          </template>
+        </SearchField>
 
         <p v-if="!signedIn" class="share-empty">
           {{ t('登录后可以把作品分享给站内用户。') }}
@@ -104,7 +104,8 @@
 
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
-import { Check, Link2, LoaderCircle, Search, X } from 'lucide-vue-next';
+import { SearchField } from 'familiar-vue/forms';
+import { Check, Link2, LoaderCircle, X } from 'lucide-vue-next';
 import AccountAvatar from './AccountAvatar.vue';
 import AppDialog from './AppDialog.vue';
 import { t } from '../lib/i18n';

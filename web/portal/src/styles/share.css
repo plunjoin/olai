@@ -76,36 +76,12 @@
 
 .share-people { display: flex; flex-direction: column; gap: 10px; padding: 0 20px; }
 .share-search {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  height: 46px;
-  padding: 0 14px;
-  border: 1px solid #e4dfd6;
-  border-radius: 14px;
-  background: #faf9f6;
-  color: #8c857a;
-  transition: border-color 0.18s, background 0.18s, box-shadow 0.18s;
+  --fv-search-line: #e4dfd6;
+  --fv-search-surface: #faf9f6;
+  --fv-search-muted: #8c857a;
+  --fv-search-ink: #1e1c19;
+  --fv-search-focus: #1e1c19;
 }
-.share-search > svg { flex-shrink: 0; }
-.share-search:focus-within {
-  border-color: #1e1c19;
-  background: #fff;
-  color: #1e1c19;
-  box-shadow: 0 8px 24px -20px rgba(30, 28, 25, 0.6);
-}
-.share-search input {
-  flex: 1;
-  min-width: 0;
-  height: 100%;
-  border: 0;
-  background: transparent;
-  color: #1e1c19;
-  font-size: 13.5px;
-  outline: none;
-}
-.share-search input::placeholder { color: #938c81; }
-.share-search input::-webkit-search-cancel-button { display: none; }
 .share-search .spin { color: #938c81; }
 
 .share-people-list {

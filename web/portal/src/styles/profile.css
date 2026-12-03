@@ -270,7 +270,7 @@
   .profile-hero-side { flex: 1; align-items: flex-start; padding-top: 0; gap: 12px; }
   .profile-stats { flex-wrap: wrap; gap: 14px 22px; }
   .profile-stat { align-items: flex-start; }
-  .profile-actions { justify-content: flex-start; }
+  .profile-actions.fv-field-actions[data-align='end'] { justify-content: flex-start; }
 }
 
 @media (max-width: 800px) {
@@ -285,7 +285,7 @@
   .profile-name { font-size: 23px; }
   .profile-hero-side { margin-top: 16px; }
   .profile-actions { margin-top: 16px; }
-  .account-privacy-switches { grid-template-columns: 1fr; }
+  .account-privacy-switches.fv-field-checks { grid-template-columns: 1fr; }
   .messages-main { display: block; padding: 6px 16px 24px; }
   .messages-list { margin-bottom: 14px; }
   .messages-thread { min-height: 60vh; }
