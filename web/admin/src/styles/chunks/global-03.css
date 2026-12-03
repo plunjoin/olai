@@ -1,6 +1,8 @@
 
 .sel-chevron {
   flex: none;
+  width: 15px;
+  height: 15px;
   color: var(--text-dim);
   transition: transform 0.22s cubic-bezier(0.16, 1, 0.3, 1), color var(--transition);
 }
