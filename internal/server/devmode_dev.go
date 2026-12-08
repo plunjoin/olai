@@ -14,6 +14,7 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/plunjoin/webfront/compiler"
@@ -51,9 +52,19 @@ func attachDevServers(s *Server, portalRoot, adminRoot string) error {
 		return fmt.Errorf("dev: %s 下没有 SSR 入口（src/entry-server.vue.ts 等）", portalRoot)
 	}
 
+	// portalRoot 是相对项目根目录的路径；WithAliasRoot 的相对路径按前端 root
+	// 解析，所以这里必须先转成绝对路径，否则会拼出 web/portal/web。
+	portalAbs, err := filepath.Abs(portalRoot)
+	if err != nil {
+		return fmt.Errorf("dev: 无法解析 portal 目录 %s: %w", portalRoot, err)
+	}
+	webRoot := filepath.Dir(portalAbs)
 	portal, err := dev.NewDevServer(portalRoot,
 		dev.WithSSR(ssrEntry, devssr.Factory(2)),
 		dev.WithHTMLShell(renderDevShell),
+		// portal/admin 共用 web/shared。把 /@fs 的服务边界放宽到 web/，
+		// tsconfig 的 @shared/* 才能进入 import map 并被 HMR 跟踪。
+		dev.WithAliasRoot(webRoot),
 		// public 资源（/brand、/favicon.svg）在仓库根 public/，由 Go 的
 		// Server.Public 继续提供；不要误开 web/portal/public。
 		dev.WithPublicDir(""),
@@ -69,6 +80,7 @@ func attachDevServers(s *Server, portalRoot, adminRoot string) error {
 	admin, err := dev.NewDevServer(adminRoot,
 		dev.WithBasePath(adminBase),
 		dev.WithHTMLShell(renderDevShell),
+		dev.WithAliasRoot(webRoot),
 		dev.WithPublicDir(""),
 	)
 	if err != nil {

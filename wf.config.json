@@ -1,0 +1,21 @@
+{
+  "frontends": [
+    {
+      "dir": "web/portal",
+      "mode": "ssr",
+      "modules": "../wf_modules",
+      "embed": {
+        "var": "PortalFS"
+      }
+    },
+    {
+      "dir": "web/admin",
+      "mode": "spa",
+      "base": "/admin",
+      "modules": "../wf_modules",
+      "embed": {
+        "var": "AdminFS"
+      }
+    }
+  ]
+}

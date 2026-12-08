@@ -5,7 +5,7 @@ go 1.27.0
 require (
 	github.com/aliyun/aliyun-oss-go-sdk v3.0.2+incompatible
 	github.com/jackc/pgx/v5 v5.13.0
-	github.com/plunjoin/webfront v0.1.8
+	github.com/plunjoin/webfront v0.1.10
 	golang.org/x/crypto v0.59.0
 	modernc.org/sqlite v1.62.0
 )

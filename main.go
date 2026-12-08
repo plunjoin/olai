@@ -1,6 +1,6 @@
-// Command olai runs the Olai server: Go HTTP API plus the Vue SPA compiled by
-// webfront. No Node.js runtime or build is used by the binary. The embed
-// directives must live in this package because //go:embed cannot traverse up.
+// Command olai runs the Olai server: Go HTTP API plus the Vue SPAs built by webfront.
+// Production assets are embedded by wf release via a temporary Go overlay;
+// go run / dev builds read them from disk, so no embed.go is kept in the repo.
 package main
 
 import (
@@ -23,7 +23,13 @@ import (
 	"olai/internal/settings"
 	"olai/internal/store"
 	appversion "olai/internal/version"
-	webui "olai/web"
+
+	webfrontassets "github.com/plunjoin/webfront/webassets"
+
+	_ "olai/webassets" // wf release 注入的 embed.FS 注册到 webfront 运行时
+
+	// v0.1.9: 让 go run . 自动以 -tags dev 重启，进入前端 HMR 模式。
+	_ "github.com/plunjoin/webfront/dev/autodev"
 )
 
 //go:embed all:public
@@ -121,11 +127,11 @@ func loadFrontends() (*server.Frontends, error) {
 	if server.DevBuild() {
 		return nil, nil
 	}
-	portalDist, err := fs.Sub(webui.PortalFS, "portal/dist")
+	portalDist, err := webfrontassets.Open("web/portal/dist")
 	if err != nil {
 		return nil, fmt.Errorf("portal 产物不可用：%w", err)
 	}
-	adminDist, err := fs.Sub(webui.AdminFS, "admin/dist")
+	adminDist, err := webfrontassets.Open("web/admin/dist")
 	if err != nil {
 		return nil, fmt.Errorf("admin 产物不可用：%w", err)
 	}
