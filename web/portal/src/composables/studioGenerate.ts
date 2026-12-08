@@ -181,7 +181,15 @@ export async function generate(kind: MediaKind, prompt: string, options: Record<
             }
           } catch { /* Retain the remote URL. */ }
         }
-        const warning = await saveCompletedAsset({ ...asset, id: i ? uid() : asset.id, status: 'completed', blob, url, lrc: asset.lrc });
+        const completed: Asset = { ...asset, id: i ? uid() : asset.id, status: 'completed', blob, url, lrc: asset.lrc };
+        // Upstream Flow Music covers arrive as image_url on the clip. Prefer that
+        // over kicking off a separate generate_cover image job.
+        if (kind === 'music' && output.coverUrl) {
+          completed.coverUrl = safeMediaURL(output.coverUrl);
+          completed.coverStatus = 'completed';
+          completed.coverError = undefined;
+        }
+        const warning = await saveCompletedAsset(completed);
         resolutionWarning ||= warning;
       }
     } else {

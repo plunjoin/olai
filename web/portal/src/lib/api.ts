@@ -226,7 +226,7 @@ export function extractVideosFromContent(content: string): ExtractedMedia[] {
   });
 }
 
-export function mediaOutputs(json: any, kind: 'image' | 'music' | 'video'): { url?: string; base64?: string; mime: string }[] {
+export function mediaOutputs(json: any, kind: 'image' | 'music' | 'video'): { url?: string; base64?: string; mime: string; coverUrl?: string; coverMime?: string }[] {
   if (!json) return [];
 
   // Gemini Interactions returns generated media in model_output steps.
@@ -239,7 +239,7 @@ export function mediaOutputs(json: any, kind: 'image' | 'music' | 'video'): { ur
 
   // 原生聊天模式 (POST /v1/chat/completions) 输出提取
   if (json.choices && Array.isArray(json.choices)) {
-    const chatOutputs: { url?: string; base64?: string; mime: string }[] = [];
+    const chatOutputs: { url?: string; base64?: string; mime: string; coverUrl?: string; coverMime?: string }[] = [];
     for (const choice of json.choices) {
       const message = choice?.message ?? choice?.delta;
       if (kind === 'image' && Array.isArray(message?.images)) {
@@ -265,18 +265,38 @@ export function mediaOutputs(json: any, kind: 'image' | 'music' | 'video'): { ur
         } else if (kind === 'video') {
           chatOutputs.push(...extractVideosFromContent(content));
         } else {
-          chatOutputs.push(...extractAudiosFromContent(content));
+          chatOutputs.push(...attachMusicCover(extractAudiosFromContent(content), extractImagesFromContent(content)));
         }
       } else if (Array.isArray(content)) {
+        const partAudios: { url?: string; base64?: string; mime: string; coverUrl?: string; coverMime?: string }[] = [];
+        const partImages: ExtractedMedia[] = [];
         for (const part of content) {
           if (part?.text) {
             if (kind === 'image') chatOutputs.push(...extractImagesFromContent(part.text));
             else if (kind === 'video') chatOutputs.push(...extractVideosFromContent(part.text));
-            else chatOutputs.push(...extractAudiosFromContent(part.text));
+            else {
+              partAudios.push(...extractAudiosFromContent(part.text));
+              partImages.push(...extractImagesFromContent(part.text));
+            }
           } else if (kind === 'image' && part?.image_url?.url) {
             chatOutputs.push({ url: part.image_url.url, mime: 'image/png' });
           } else if (kind === 'video' && part?.video_url?.url) {
             chatOutputs.push({ url: part.video_url.url, mime: 'video/mp4' });
+          } else if (kind === 'music' && part?.image_url?.url) {
+            partImages.push({ url: part.image_url.url, mime: 'image/png' });
+          }
+        }
+        if (kind === 'music') chatOutputs.push(...attachMusicCover(partAudios, partImages));
+      }
+      if (kind === 'music' && Array.isArray(message?.images)) {
+        const cover = message.images.map((image: any) => image?.image_url?.url || image?.url).find((url: unknown) => typeof url === 'string');
+        if (typeof cover === 'string') {
+          for (const output of chatOutputs) {
+            if (!output.coverUrl) {
+              output.coverUrl = cover;
+              output.coverMime = 'image/png';
+              break;
+            }
           }
         }
       }
@@ -286,11 +306,51 @@ export function mediaOutputs(json: any, kind: 'image' | 'music' | 'video'): { ur
 
   // data[] from /v1/images/generations, /v1/music/generations and video tasks
   const rows = Array.isArray(json.data) ? json.data : Array.isArray(json.output) ? json.output : [json.output || json];
-  return rows.map((row: any) => ({
-    url: typeof row === 'string' ? row : row.url || row.video_url || row.audio_url || row.wav_url || row.image_url || row.audio?.url,
-    base64: row.b64_json || row.video_base64 || row.audio_base64 || row.audio?.data,
-    mime: row.mime_type || (kind === 'image' ? 'image/png' : kind === 'video' ? 'video/mp4' : mimeFromAudioURL(typeof row === 'string' ? row : row.url || row.audio_url || row.wav_url || '')),
-  })).filter((row: { url?: string; base64?: string }) => row.url || row.base64);
+  return rows.map((row: any) => {
+    if (typeof row === 'string') {
+      return {
+        url: row,
+        mime: kind === 'image' ? 'image/png' : kind === 'video' ? 'video/mp4' : mimeFromAudioURL(row),
+      };
+    }
+    const url = row.url || row.video_url || row.audio_url || row.wav_url || row.image_url || row.audio?.url;
+    const coverUrl = kind === 'music' && typeof row.image_url === 'string' && row.image_url && row.image_url !== url
+      ? row.image_url
+      : undefined;
+    return {
+      url,
+      base64: row.b64_json || row.video_base64 || row.audio_base64 || row.audio?.data,
+      mime: row.mime_type || (kind === 'image' ? 'image/png' : kind === 'video' ? 'video/mp4' : mimeFromAudioURL(row.url || row.audio_url || row.wav_url || '')),
+      ...(coverUrl ? { coverUrl, coverMime: mimeFromImageURL(coverUrl) } : {}),
+    };
+  }).filter((row: { url?: string; base64?: string }) => row.url || row.base64);
+}
+
+/** Attach the first markdown/chat image onto the first audio clip as a cover. */
+function attachMusicCover<T extends { url?: string; base64?: string; mime: string; coverUrl?: string; coverMime?: string }>(
+  audios: T[],
+  images: ExtractedMedia[],
+): T[] {
+  if (!audios.length || !images.length || audios[0].coverUrl) return audios;
+  const cover = images.find(image => {
+    if (image.url && /\.(?:mp3|wav|ogg|aac|m4a|flac)(?:\?|$)/i.test(image.url)) return false;
+    if (image.mime && !image.mime.startsWith('image/')) return false;
+    return !!(image.url || image.base64);
+  });
+  if (!cover) return audios;
+  const coverUrl = cover.url || (cover.base64 ? `data:${cover.mime};base64,${cover.base64}` : undefined);
+  if (!coverUrl) return audios;
+  audios[0] = { ...audios[0], coverUrl, coverMime: cover.mime || mimeFromImageURL(coverUrl) };
+  return audios;
+}
+
+function mimeFromImageURL(url: string): string {
+  const path = url.split('?')[0].toLowerCase();
+  if (path.endsWith('.jpg') || path.endsWith('.jpeg')) return 'image/jpeg';
+  if (path.endsWith('.webp')) return 'image/webp';
+  if (path.endsWith('.gif')) return 'image/gif';
+  if (path.endsWith('.svg')) return 'image/svg+xml';
+  return 'image/png';
 }
 
 export interface GenerateImageOptions {

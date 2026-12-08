@@ -142,7 +142,55 @@ func TestMediaOutputsKeepsBothFlowClips(t *testing.T) {
 	if got[0].URL != "https://storage.example.com/clips/a.m4a" || got[0].Mime != "audio/mp4" {
 		t.Fatalf("clip A = %+v", got[0])
 	}
+	if got[0].CoverURL != "https://storage.example.com/assets/a.jpg" || got[0].CoverMime != "image/jpeg" {
+		t.Fatalf("clip A cover = %+v, want the Flow companion image_url", got[0])
+	}
 	if got[1].URL != "https://storage.example.com/clips/b.m4a" || got[1].Mime != "audio/mp4" {
 		t.Fatalf("clip B = %+v, want the m4a url with a mime recovered from the extension", got[1])
+	}
+	if got[1].CoverURL != "" {
+		t.Fatalf("clip B cover = %q, want empty when image_url is absent", got[1].CoverURL)
+	}
+}
+
+func TestMediaOutputsMusicMarkdownCover(t *testing.T) {
+	value := map[string]any{"choices": []any{map[string]any{
+		"message": map[string]any{
+			"content": "![cover](https://storage.example.com/assets/cover.png)\n![audio](https://storage.example.com/clips/song.m4a)",
+		},
+	}}}
+	got := MediaOutputs(value, "music")
+	if len(got) != 1 {
+		t.Fatalf("outputs = %d, want one audio clip", len(got))
+	}
+	if got[0].URL != "https://storage.example.com/clips/song.m4a" {
+		t.Fatalf("audio = %+v", got[0])
+	}
+	if got[0].CoverURL != "https://storage.example.com/assets/cover.png" || got[0].CoverMime != "image/png" {
+		t.Fatalf("cover = %+v, want markdown image before audio", got[0])
+	}
+}
+
+func TestPublicJSONKeepsMusicCoverURL(t *testing.T) {
+	value := map[string]any{"data": []any{
+		map[string]any{
+			"url": "https://storage.example.com/clips/a.m4a", "mime_type": "audio/mp4",
+			"image_url": "https://storage.example.com/assets/a.jpg",
+		},
+	}}
+	got, err := PublicJSON(value, "music", nil, "")
+	if err != nil {
+		t.Fatalf("PublicJSON: %v", err)
+	}
+	rows, _ := got["data"].([]any)
+	if len(rows) != 1 {
+		t.Fatalf("data = %#v", got["data"])
+	}
+	row, _ := rows[0].(map[string]any)
+	if row["url"] != "https://storage.example.com/clips/a.m4a" {
+		t.Fatalf("url = %#v", row["url"])
+	}
+	if row["image_url"] != "https://storage.example.com/assets/a.jpg" {
+		t.Fatalf("image_url = %#v, want companion cover preserved", row["image_url"])
 	}
 }
