@@ -8,7 +8,7 @@
   <p>
     <img src="https://img.shields.io/badge/Go-1.27-00ADD8?logo=go&logoColor=white" alt="Go 1.27" />
     <img src="https://img.shields.io/badge/Vue-3-42B883?logo=vue.js&logoColor=white" alt="Vue 3" />
-    <img src="https://img.shields.io/badge/webfront-0.1.8-4F5EE0" alt="webfront" />
+    <img src="https://img.shields.io/badge/webfront-0.1.10-4F5EE0" alt="webfront" />
     <img src="https://img.shields.io/badge/SQLite-PostgreSQL-6366F1" alt="SQLite / PostgreSQL" />
   </p>
 
@@ -95,13 +95,15 @@ AI_API_KEY=你的上游服务密钥
 - `web/portal`：公开站点与创作工作台；`/`、`/download` 由 Go 做 SSR，工作台路由由 SPA 外壳接管。
 - `web/admin`：管理后台 SPA，与门户完全隔离，自带独立登录页；默认入口 `/admin`（登录页 `/admin/login`），固定从 `/admin/assets/` 加载资源，入口路径可在后台改。
 
+前端列表、构建参数和 embed 声明集中在项目根的 [`wf.config.json`](wf.config.json)。发布时 webfront 通过 Go 的 `-overlay` 临时注入 `embed.FS`，源码树里没有 `embed.go` 或 `embed_generated.go`：
+
 ```bash
-go tool wf install ./web
-go tool wf build -modules ../wf_modules ./web/portal
-go tool wf build -mode spa -base /admin -modules ../wf_modules ./web/admin
+cd web && go tool wf install && cd ..
+go tool wf build .                # 按 wf.config.json 构建 portal + admin
+go tool wf release .              # 一次完成前端构建与 go build（推荐发布时使用）
 ```
 
-> Git Bash 会把 `-base /admin` 误当成 Windows 路径；在该环境下给最后一条命令加 `MSYS_NO_PATHCONV=1`。Linux / macOS 不需要。
+> `go run .` 会自动转入开发模式并热更前端源码，详见「开发与验证」；部署时执行 `go tool wf build .`，再用 `go build` 生成二进制。也可以用 `go tool wf release .` 一次完成前端构建与 `go build`。
 
 ### 4. 启动
 
@@ -275,8 +277,8 @@ go run ./cmd/admin-passwd -email admin@example.com
 服务端版本在构建时写入二进制：`go build` 不传参数时显示 `dev`，正式构建建议传入语义化版本：
 
 ```bash
-go tool wf build -modules ../wf_modules ./web/portal
-go tool wf build -mode spa -base /admin -modules ../wf_modules ./web/admin
+cd web && go tool wf install && cd ..
+go tool wf build .
 go build -trimpath -ldflags="-s -w -X olai/internal/version.Version=1.5.0" -o olai .
 ```
 
@@ -776,14 +778,16 @@ Omni 与 Veo 两种路由共用视频生成额度。上游视频服务返回 HTM
 
 | 命令 | 用途 |
 | --- | --- |
-| `go run .` | 启动开发服务（读取 `.env`，SQLite 默认 `data/olai.db`） |
-| `go build ./...` | 编译服务端并检查前端嵌入 |
+| `go tool wf dev .` | **推荐开发命令**：前端 HMR + 修改 `.go` 后自动重启 |
+| `go run .` | v0.1.10 `autodev` 自动转入 `-tags dev`，提供前端 HMR；Go 源码变更需手动重启 |
+| `WF_AUTODEV=0 go run .` | 禁用自动开发模式，按生产形态运行已构建的前端产物 |
+| `go build ./...` | 编译服务端（开发源码树里没有 `embed.go`，不要求 dist） |
 | `go test ./...` | 运行 Go 单元测试 |
-| `go tool wf install ./web` | 安装 / 更新两个前端共用的依赖 |
-| `go tool wf build -modules ../wf_modules ./web/portal` | 构建 portal（SSR + SPA 外壳） |
-| `go tool wf build -mode spa -base /admin -modules ../wf_modules ./web/admin` | 构建 admin SPA |
+| `cd web && go tool wf install && cd ..` | 安装 / 更新两个前端共用的依赖 |
+| `go tool wf build .` | 按 `wf.config.json` 构建 portal + admin |
+| `go tool wf release .` | 构建前端并通过 `-overlay` 注入 embed，生成自包含二进制 |
 
-修改 `web/portal/src` 或 `web/admin/src` 后重新构建对应前端；只改 Go 代码时 `go run .` 即可。`web/portal/dist` 与 `web/admin/dist` 必须存在（仓库保留 `.gitkeep`），否则 `//go:embed` 会在编译期失败。Git Bash 下构建 admin 时加 `MSYS_NO_PATHCONV=1`，避免 `-base /admin` 被改写成 Windows 路径。
+`go run .` 经 `autodev` 转入开发构建后不读 dist，修改 `web/portal/src` 或 `web/admin/src` 会由 DevServer 热更，无需重复构建，修改 Go 代码需重新启动服务。发布必须走 `go tool wf release .`：它会构建前端并在临时 overlay 里注入 `embed.FS`，最终二进制不依赖源码树里的 dist，也不会留下生成的 Go 文件。
 
 ### 浏览器检查
 
@@ -806,7 +810,6 @@ Omni 与 Veo 两种路由共用视频生成额度。上游视频服务返回 HTM
 │   ├── store/migrations/    # SQLite / PostgreSQL 初始化 SQL（sqlite/ 与 postgres/ 各一套同名文件）
 │   └── version/             # 构建版本注入与客户端版本比较
 ├── web/
-│   ├── embed.go             # 嵌入 portal/dist 与 admin/dist
 │   ├── package.json         # 两个前端共用的依赖与 lockfile
 │   ├── wf_modules/          # webfront 依赖 store（不进版本库）
 │   ├── portal/              # 公开站点 + 创作工作台（Vue SSR / SPA 混合）
