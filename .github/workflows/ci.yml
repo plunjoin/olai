@@ -40,15 +40,13 @@ jobs:
           key: webfront-${{ runner.os }}-v2-${{ hashFiles('web/package-lock.json', 'go.sum') }}
 
       - name: Install frontend dependencies
+        working-directory: web
         run: |
-          rm -rf web/wf_modules
-          go tool wf install ./web
+          rm -rf wf_modules
+          go tool wf install
 
-      - name: Build portal
-        run: go tool wf build -modules ../wf_modules ./web/portal
-
-      - name: Build admin
-        run: go tool wf build -mode spa -base /admin -modules ../wf_modules ./web/admin
+      - name: Build frontends
+        run: go tool wf build .
 
       - name: Test
         run: go test ./...

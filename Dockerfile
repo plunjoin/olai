@@ -11,9 +11,7 @@ COPY go.mod go.sum ./
 RUN go mod download
 COPY . .
 RUN go tool wf install ./web \
- && go tool wf build -modules ../wf_modules ./web/portal \
- && go tool wf build -mode spa -base /admin -modules ../wf_modules ./web/admin \
- && CGO_ENABLED=0 go build -trimpath \
+ && CGO_ENABLED=0 go tool wf release . -- -trimpath \
       -ldflags="-s -w -X olai/internal/version.Version=${VERSION} -X olai/internal/version.Commit=${COMMIT} -X olai/internal/version.BuiltAt=${BUILT_AT}" \
       -o /out/olai .
 

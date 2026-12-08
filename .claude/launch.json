@@ -1,6 +1,9 @@
 {
   "version": "0.0.1",
   "configurations": [
+    { "name": "olai-dev", "url": "http://127.0.0.1:4399", "port": 4399 },
+    { "name": "olai-dev-serve", "runtimeExecutable": "cmd", "runtimeArgs": ["/c", "set PORT=4400&&set HOST=0.0.0.0&&set DATABASE_URL=data/dev-browser.db&&set SITE_ORIGIN=http://localhost:4400&&cd /d F:\\project\\john\\john-ai-studio&&go run -tags dev ."],
+      "autoPort": false, "port": 4400 },
     { "name": "olai-go", "runtimeExecutable": "go", "runtimeArgs": ["run", "."], "port": 4321 },
     { "name": "olai-go-workflow", "runtimeExecutable": "C:/Program Files/Git/bin/bash.exe", "runtimeArgs": ["-lc", "export PATH=\"/c/Users/Administrator/scoop/shims:$PATH\"; AI_SHORT_FILM=true go run ."], "port": 4321 }
   ]
