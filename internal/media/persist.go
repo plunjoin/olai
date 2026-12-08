@@ -174,9 +174,47 @@ func (m *Manager) PersistGeneratedJSON(ctx context.Context, value any, kind stri
 		if err != nil {
 			return nil, err
 		}
-		data = append(data, map[string]any{"url": "/api/media/" + stored.ID, "mime_type": stored.Mime})
+		entry := map[string]any{"url": "/api/media/" + stored.ID, "mime_type": stored.Mime}
+		// Flow Music returns a companion cover in image_url. Import it beside the
+		// audio so the portal can set coverUrl without a separate image job.
+		if kind == "music" && output.CoverURL != "" {
+			if coverURL, coverErr := m.persistGeneratedCover(ctx, output, group+"-"+strconv.Itoa(index)+"-cover", identity); coverErr == nil && coverURL != "" {
+				entry["image_url"] = coverURL
+			}
+		}
+		data = append(data, entry)
 	}
 	return map[string]any{"data": data}, nil
+}
+
+func (m *Manager) persistGeneratedCover(ctx context.Context, output ai.MediaOutput, attachmentID string, identity Identity) (string, error) {
+	var bytes []byte
+	mime := output.CoverMime
+	source := output.CoverURL
+	if strings.HasPrefix(source, "data:") {
+		decoded, decodedMime, ok := decodeDataURI(source)
+		if !ok {
+			return "", errors.New("invalid cover media")
+		}
+		bytes, mime = decoded, decodedMime
+	} else {
+		remote, err := m.ImportRemoteMedia(ctx, source)
+		if err != nil {
+			return "", err
+		}
+		bytes, mime = remote.Bytes, remote.Mime
+	}
+	if len(bytes) == 0 || !strings.HasPrefix(strings.ToLower(mime), "image/") {
+		return "", errors.New("invalid cover media type")
+	}
+	if err := m.ReserveBytes(ctx, identity, int64(len(bytes))); err != nil {
+		return "", err
+	}
+	stored, err := m.Store(ctx, bytes, mime, attachmentID, identity)
+	if err != nil {
+		return "", err
+	}
+	return "/api/media/" + stored.ID, nil
 }
 
 // PersistServerRecordMedia converts legacy Base64 or remote media inside a

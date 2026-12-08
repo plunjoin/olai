@@ -174,13 +174,18 @@ func PublicJSON(value any, kind string, secrets []string, taskID string) (map[st
 					mime = "audio/mpeg"
 				}
 			}
+			entry := map[string]any{"mime_type": mime}
 			if output.Base64 != "" && base64OnlyRE.MatchString(output.Base64) {
-				data = append(data, map[string]any{"b64_json": output.Base64, "mime_type": mime})
+				entry["b64_json"] = output.Base64
+			} else if link := safeMedia(output.URL, secrets); link != "" {
+				entry["url"] = link
+			} else {
 				continue
 			}
-			if link := safeMedia(output.URL, secrets); link != "" {
-				data = append(data, map[string]any{"url": link, "mime_type": mime})
+			if cover := safeMedia(output.CoverURL, secrets); cover != "" {
+				entry["image_url"] = cover
 			}
+			data = append(data, entry)
 		}
 		if len(data) == 0 {
 			return nil, errors.New("invalid media response")
