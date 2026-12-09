@@ -188,6 +188,7 @@ func (d *DB) DeleteUser(ctx context.Context, id string) error {
 			`DELETE FROM direct_messages WHERE sender_id = ?`,
 			`DELETE FROM direct_reads WHERE user_id = ?`,
 			`DELETE FROM direct_conversations WHERE low_user_id = ? OR high_user_id = ?`,
+			`DELETE FROM notifications WHERE user_id = ? OR actor_id = ?`,
 			`DELETE FROM user_profiles WHERE user_id = ?`,
 		} {
 			args := []any{id}
