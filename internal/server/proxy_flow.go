@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/url"
@@ -450,6 +451,7 @@ func (s *Server) proxyUpstream(pc *proxyContext) *http.Response {
 			pc.releaseSlot()
 			pc.releaseSlot = nil
 		}
+		logProxyFailure(r, "upstream", fmt.Errorf("gateway %s returned HTTP %d", pc.upstreamPath, status))
 		message := "创作服务暂时无法完成请求，请稍后重试。"
 		if status == http.StatusTooManyRequests {
 			message = "创作服务请求受限，请稍后重试。"
@@ -536,6 +538,7 @@ func (s *Server) proxyRespond(pc *proxyContext, upstream *http.Response, setMode
 			return true
 		}
 		if object, ok := value.(map[string]any); ok && object["error"] != nil {
+			logProxyFailure(r, "upstream", errors.New("gateway returned an error object"))
 			pc.refund()
 			if pc.releaseSlot != nil {
 				pc.releaseSlot()

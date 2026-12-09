@@ -110,10 +110,11 @@
 .messages { max-width: 800px; padding: 28px 0; }
 .message { padding: 17px 0; gap: 14px; }
 .message-avatar { width: 33px; height: 33px; border-radius: 10px; }
-.message.user .message-avatar { background: #e8edf8; color: #8d9cbc; }
-.message.assistant .message-avatar { background: #edf3ff; border: 0; box-shadow: none; }
-.message-name { font-size: 11px; color: #6c7e9f; }
-.message-name span { color: #a5b0c3; font-size: 9px; }
+.message.fv-chat-message--user .message-avatar { background: #e8edf8; color: #8d9cbc; }
+.message.fv-chat-message--assistant .message-avatar { background: #edf3ff; border: 0; box-shadow: none; }
+.message .fv-chat-message-name { font-size: 11px; color: #6c7e9f; }
+.message .fv-chat-message-name strong { color: #6c7e9f; font-size: 11px; }
+.message .fv-chat-message-name span { color: #a5b0c3; font-size: 9px; }
 .markdown { color: #52617d; font-size: 13px; line-height: 1.95; }
 .markdown pre { color: #566584; background: #edf2fa; border-color: #e3e9f5; }
 .message-actions button { color: #8d9bb4; font-size: 10px; }
@@ -148,7 +149,7 @@
 .library-footnote { font-size: 9px; color: #a5b0c3; margin-top: 22px; }
 
 /* Modal and menu behavior is backed by shared accessible components. */
-.app-dialog { margin: auto; padding: 0; border: 1px solid #dce4f5; border-radius: 22px; color: var(--text-primary); background: white; width: min(570px, calc(100vw - 32px)); max-height: calc(100dvh - 40px); overflow: visible; box-shadow: var(--shadow-lg); animation: modalEnter .2s var(--ease-out); }
+.app-dialog { margin: auto; padding: 0; border: 1px solid #dce4f5; border-radius: 22px; color: var(--text-primary); background: white; width: min(570px, calc(100vw - 32px)); max-height: calc(100dvh - 40px); overflow: hidden; box-shadow: var(--shadow-lg); animation: modalEnter .2s var(--ease-out); }
 .app-dialog::backdrop { background: rgba(28, 39, 69, 0.26); backdrop-filter: blur(7px) saturate(1.1); }
 .settings-dialog { width: 100%; max-width: none; max-height: calc(100dvh - 42px); border: 0; border-radius: 22px; box-shadow: none; animation: none; overflow: hidden; }
 .modal-heading { padding: 23px 25px 20px; align-items: center; border-color: var(--border-subtle); }
@@ -188,7 +189,18 @@
 .privacy-note strong { font-size: 11.5px; font-weight: 600; color: #63769c; }
 .privacy-note p { font-size: 11px; color: #8391ab; line-height: 1.65; }
 .privacy-note svg { color: #95a6ce; width: 17px; }
-.modal-footer { padding: 17px 25px; background: #fcfdff; border-color: var(--border-subtle); gap: 9px; }
+.modal-footer { padding: 17px 25px; background: #fcfdff; border-color: var(--border-subtle); gap: 9px; border-radius: 0 0 22px 22px; }
+/* The familiar-ui DialogFooter owns the box, so the same look is handed to
+   it through its own variables. Declaring them here keeps the primitive and
+   the plain footer in step without either side having to out-specify the
+   other. */
+.modal-footer {
+  --fv-dialog-footer-padding: 17px 25px;
+  --fv-dialog-footer-bg: #fcfdff;
+  --fv-dialog-footer-line: var(--border-subtle);
+  --fv-dialog-footer-gap: 9px;
+  --fv-dialog-footer-radius: 0 0 22px 22px;
+}
 .modal-footer button { min-height: 38px; font-size: 11px; }
 .action-dialog { width: min(410px, calc(100vw - 32px)); padding: 29px; text-align: center; }
 .dialog-close { position: absolute; top: 12px; right: 12px; width: 30px; height: 30px; }

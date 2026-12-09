@@ -24,6 +24,16 @@ type Profile struct {
 	ShowJoined    bool
 	ShowFollows   bool
 	AllowMessages bool
+	// MessagePermission says who may start a conversation: everyone, followers
+	// (people who follow this account), following (people this account follows),
+	// mutual, or none. AllowMessages stays true for anything but none so older
+	// callers keep working.
+	MessagePermission string
+	// Which reminders the message center delivers.
+	NotifyReply   bool
+	NotifyMention bool
+	NotifyLike    bool
+	NotifySystem  bool
 	// Banner is the cover band above the avatar: a preset tone id or
 	// "upload:<uuid>" pointing at a media object the account owns.
 	Banner    string
@@ -35,15 +45,39 @@ type Profile struct {
 func DefaultProfile(userID, handle string) Profile {
 	return Profile{
 		UserID: userID, Handle: handle,
-		ShowWorks: true, ShowBio: true, ShowJoined: true, ShowFollows: true, AllowMessages: true,
+		ShowWorks: true, ShowBio: true, ShowJoined: true, ShowFollows: true,
+		AllowMessages: true, MessagePermission: MessageEveryone,
+		NotifyReply: true, NotifyMention: true, NotifyLike: true, NotifySystem: true,
+	}
+}
+
+// The message-permission values the profile stores. Anything else reads as
+// everyone, which is what an account had before the column existed.
+const (
+	MessageEveryone  = "everyone"
+	MessageFollowers = "followers"
+	MessageFollowing = "following"
+	MessageMutual    = "mutual"
+	MessageNone      = "none"
+)
+
+// NormalizeMessagePermission keeps only the known values.
+func NormalizeMessagePermission(value string) string {
+	switch value {
+	case MessageFollowers, MessageFollowing, MessageMutual, MessageNone:
+		return value
+	default:
+		return MessageEveryone
 	}
 }
 
 func scanProfile(row interface{ Scan(...any) error }) (*Profile, error) {
 	var profile Profile
 	var showWorks, showFavorites, showBio, showJoined, showFollows, allowMessages int
+	var notifyReply, notifyMention, notifyLike, notifySystem int
 	err := row.Scan(&profile.UserID, &profile.Handle, &profile.Bio, &profile.Website,
 		&showWorks, &showFavorites, &showBio, &showJoined, &showFollows, &allowMessages,
+		&profile.MessagePermission, &notifyReply, &notifyMention, &notifyLike, &notifySystem,
 		&profile.Banner, &profile.UpdatedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
@@ -57,10 +91,15 @@ func scanProfile(row interface{ Scan(...any) error }) (*Profile, error) {
 	profile.ShowJoined = showJoined != 0
 	profile.ShowFollows = showFollows != 0
 	profile.AllowMessages = allowMessages != 0
+	profile.MessagePermission = NormalizeMessagePermission(profile.MessagePermission)
+	profile.NotifyReply = notifyReply != 0
+	profile.NotifyMention = notifyMention != 0
+	profile.NotifyLike = notifyLike != 0
+	profile.NotifySystem = notifySystem != 0
 	return &profile, nil
 }
 
-const profileColumns = `user_id, handle, bio, website, show_works, show_favorites, show_bio, show_joined, show_follows, allow_messages, banner, updated_at`
+const profileColumns = `user_id, handle, bio, website, show_works, show_favorites, show_bio, show_joined, show_follows, allow_messages, message_permission, notify_reply, notify_mention, notify_like, notify_system, banner, updated_at`
 
 func (d *DB) ProfileByUser(ctx context.Context, userID string) (*Profile, error) {
 	return scanProfile(d.QueryRowContext(ctx, `SELECT `+profileColumns+` FROM user_profiles WHERE user_id = ?`, userID))
@@ -73,18 +112,24 @@ func (d *DB) ProfileByHandle(ctx context.Context, handle string) (*Profile, erro
 // SaveProfile inserts or replaces one profile. The handle must already be
 // unique; a conflicting handle comes back as a constraint error.
 func (d *DB) SaveProfile(ctx context.Context, profile Profile) error {
+	permission := NormalizeMessagePermission(profile.MessagePermission)
 	_, err := d.ExecContext(ctx, `INSERT INTO user_profiles
-		(user_id, handle, bio, website, show_works, show_favorites, show_bio, show_joined, show_follows, allow_messages, banner, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		(user_id, handle, bio, website, show_works, show_favorites, show_bio, show_joined, show_follows, allow_messages, message_permission, notify_reply, notify_mention, notify_like, notify_system, banner, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT (user_id) DO UPDATE SET
 			handle = excluded.handle, bio = excluded.bio, website = excluded.website,
 			show_works = excluded.show_works, show_favorites = excluded.show_favorites,
 			show_bio = excluded.show_bio, show_joined = excluded.show_joined,
 			show_follows = excluded.show_follows, allow_messages = excluded.allow_messages,
+			message_permission = excluded.message_permission,
+			notify_reply = excluded.notify_reply, notify_mention = excluded.notify_mention,
+			notify_like = excluded.notify_like, notify_system = excluded.notify_system,
 			banner = excluded.banner, updated_at = excluded.updated_at`,
 		profile.UserID, profile.Handle, profile.Bio, profile.Website,
 		boolInt(profile.ShowWorks), boolInt(profile.ShowFavorites), boolInt(profile.ShowBio),
-		boolInt(profile.ShowJoined), boolInt(profile.ShowFollows), boolInt(profile.AllowMessages),
+		boolInt(profile.ShowJoined), boolInt(profile.ShowFollows), boolInt(permission != MessageNone),
+		permission, boolInt(profile.NotifyReply), boolInt(profile.NotifyMention),
+		boolInt(profile.NotifyLike), boolInt(profile.NotifySystem),
 		profile.Banner, profile.UpdatedAt)
 	return err
 }
@@ -109,8 +154,8 @@ func (d *DB) EnsureProfile(ctx context.Context, userID, handle string) (string, 
 			next = base + "-" + strconv.Itoa(attempt+1)
 		}
 		_, err = d.ExecContext(ctx, `INSERT INTO user_profiles
-			(user_id, handle, bio, website, show_works, show_favorites, show_bio, show_joined, show_follows, allow_messages, banner, updated_at)
-			VALUES (?, ?, '', '', 1, 0, 1, 1, 1, 1, '', ?)
+			(user_id, handle, bio, website, show_works, show_favorites, show_bio, show_joined, show_follows, allow_messages, message_permission, notify_reply, notify_mention, notify_like, notify_system, banner, updated_at)
+			VALUES (?, ?, '', '', 1, 0, 1, 1, 1, 1, 'everyone', 1, 1, 1, 1, '', ?)
 			ON CONFLICT (user_id) DO NOTHING`, userID, next, now)
 		if err != nil && !IsUniqueViolation(err) {
 			return "", err
@@ -286,8 +331,9 @@ func escapedLike(value string) string {
 }
 
 // SearchMessageUsers finds accounts by handle or display name that the viewer
-// may message. Blocked, banned and messaging-disabled accounts stay out, and
-// the viewer never sees themselves. Handle prefix matches come first.
+// may message. Blocked, banned and closed accounts stay out, and so does anyone
+// whose permission the viewer does not meet. The viewer never sees themselves.
+// Handle prefix matches come first.
 func (d *DB) SearchMessageUsers(ctx context.Context, viewerID, query string, limit int) ([]UserSearchResult, error) {
 	needle := strings.ToLower(strings.TrimSpace(query))
 	if needle == "" || limit <= 0 {
@@ -301,6 +347,16 @@ func (d *DB) SearchMessageUsers(ctx context.Context, viewerID, query string, lim
 		JOIN users u ON u.id = p.user_id
 		WHERE p.user_id <> ?
 			AND p.allow_messages = 1
+			AND (
+				p.message_permission IN ('', 'everyone')
+				OR (p.message_permission = 'followers' AND EXISTS (
+					SELECT 1 FROM user_follows f WHERE f.follower_id = ? AND f.followee_id = p.user_id))
+				OR (p.message_permission = 'following' AND EXISTS (
+					SELECT 1 FROM user_follows f WHERE f.follower_id = p.user_id AND f.followee_id = ?))
+				OR (p.message_permission = 'mutual'
+					AND EXISTS (SELECT 1 FROM user_follows f WHERE f.follower_id = ? AND f.followee_id = p.user_id)
+					AND EXISTS (SELECT 1 FROM user_follows f WHERE f.follower_id = p.user_id AND f.followee_id = ?))
+			)
 			AND u.system = 0
 			AND NOT EXISTS (SELECT 1 FROM user_bans b WHERE b.user_id = p.user_id)
 			AND NOT EXISTS (SELECT 1 FROM user_blocks x
@@ -309,7 +365,7 @@ func (d *DB) SearchMessageUsers(ctx context.Context, viewerID, query string, lim
 			AND (LOWER(p.handle) LIKE ? ESCAPE '\' OR LOWER(u.name) LIKE ? ESCAPE '\')
 		ORDER BY CASE WHEN LOWER(p.handle) LIKE ? ESCAPE '\' THEN 0 ELSE 1 END, LOWER(p.handle), p.handle
 		LIMIT ?`,
-		viewerID, viewerID, viewerID, contains, contains, prefix, limit)
+		viewerID, viewerID, viewerID, viewerID, viewerID, viewerID, viewerID, contains, contains, prefix, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -400,15 +456,23 @@ type DirectMessage struct {
 	ConversationID string
 	SenderID       string
 	Body           string
-	CreatedAt      int64
+	// Images is the JSON list of media ids this message carries. Empty means
+	// the message is text only, which is every row written before pictures.
+	Images string
+	// ReplyTo is the short quote this message answers. Empty when it does not.
+	ReplyTo string
+	// ReplyToID names the message that quote was taken from, so a reader can
+	// jump back to it. Empty when the reply does not point at one.
+	ReplyToID string
+	CreatedAt int64
 }
 
 // AddDirectMessage stores one message and bumps the conversation so the inbox
 // sorts by the latest message.
 func (d *DB) AddDirectMessage(ctx context.Context, message DirectMessage) error {
 	return d.InTx(ctx, func(tx *Tx) error {
-		if _, err := tx.ExecContext(ctx, `INSERT INTO direct_messages (id, conversation_id, sender_id, body, created_at)
-			VALUES (?, ?, ?, ?, ?)`, message.ID, message.ConversationID, message.SenderID, message.Body, message.CreatedAt); err != nil {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO direct_messages (id, conversation_id, sender_id, body, images, reply_to, reply_to_id, created_at)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, message.ID, message.ConversationID, message.SenderID, message.Body, message.Images, message.ReplyTo, message.ReplyToID, message.CreatedAt); err != nil {
 			return err
 		}
 		_, err := tx.ExecContext(ctx, `UPDATE direct_conversations SET updated_at = ? WHERE id = ?`, message.CreatedAt, message.ConversationID)
@@ -417,7 +481,7 @@ func (d *DB) AddDirectMessage(ctx context.Context, message DirectMessage) error 
 }
 
 func (d *DB) DirectMessages(ctx context.Context, conversationID string, limit, offset int) ([]DirectMessage, error) {
-	rows, err := d.QueryContext(ctx, `SELECT id, conversation_id, sender_id, body, created_at
+	rows, err := d.QueryContext(ctx, `SELECT id, conversation_id, sender_id, body, images, reply_to, reply_to_id, created_at
 		FROM direct_messages WHERE conversation_id = ?
 		ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?`, conversationID, limit, offset)
 	if err != nil {
@@ -427,12 +491,23 @@ func (d *DB) DirectMessages(ctx context.Context, conversationID string, limit, o
 	out := []DirectMessage{}
 	for rows.Next() {
 		var message DirectMessage
-		if err := rows.Scan(&message.ID, &message.ConversationID, &message.SenderID, &message.Body, &message.CreatedAt); err != nil {
+		if err := rows.Scan(&message.ID, &message.ConversationID, &message.SenderID, &message.Body, &message.Images, &message.ReplyTo, &message.ReplyToID, &message.CreatedAt); err != nil {
 			return nil, err
 		}
 		out = append(out, message)
 	}
 	return out, rows.Err()
+}
+
+// DirectMessageIn reports whether a message belongs to this conversation, so a
+// reply can only point at a message both people can already see.
+func (d *DB) DirectMessageIn(ctx context.Context, conversationID, messageID string) (bool, error) {
+	var found string
+	err := d.QueryRowContext(ctx, `SELECT id FROM direct_messages WHERE conversation_id = ? AND id = ?`, conversationID, messageID).Scan(&found)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	return err == nil, err
 }
 
 // MarkConversationRead records that this member has seen messages up to now.
@@ -451,6 +526,7 @@ type InboxItem struct {
 	OtherAvatar    string
 	OtherHandle    string
 	LastBody       string
+	LastImages     string
 	LastSenderID   string
 	UpdatedAt      int64
 	Unread         int64
@@ -460,7 +536,7 @@ func (d *DB) Inbox(ctx context.Context, userID string, limit, offset int) ([]Inb
 	rows, err := d.QueryContext(ctx, `SELECT c.id,
 		CASE WHEN c.low_user_id = ? THEN c.high_user_id ELSE c.low_user_id END,
 		COALESCE(u.name, ''), COALESCE(u.email, ''), COALESCE(u.avatar, ''), COALESCE(p.handle, ''),
-		COALESCE(m.body, ''), COALESCE(m.sender_id, ''), c.updated_at,
+		COALESCE(m.body, ''), COALESCE(m.images, ''), COALESCE(m.sender_id, ''), c.updated_at,
 		(SELECT COUNT(*) FROM direct_messages dm
 			WHERE dm.conversation_id = c.id AND dm.sender_id <> ?
 			AND dm.created_at > COALESCE((SELECT read_at FROM direct_reads r WHERE r.conversation_id = c.id AND r.user_id = ?), 0))
@@ -481,7 +557,7 @@ func (d *DB) Inbox(ctx context.Context, userID string, limit, offset int) ([]Inb
 		var item InboxItem
 		var email string
 		if err := rows.Scan(&item.ConversationID, &item.OtherUserID, &item.OtherName, &email, &item.OtherAvatar,
-			&item.OtherHandle, &item.LastBody, &item.LastSenderID, &item.UpdatedAt, &item.Unread); err != nil {
+			&item.OtherHandle, &item.LastBody, &item.LastImages, &item.LastSenderID, &item.UpdatedAt, &item.Unread); err != nil {
 			return nil, err
 		}
 		item.OtherName = DisplayName(item.OtherName, email)

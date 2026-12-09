@@ -40,10 +40,10 @@
           </div>
         </div>
       </div>
-      <div class="modal-footer">
+      <DialogFooter class-name="modal-footer">
         <button class="secondary-button" @click="emit('close')">{{ t('取消') }}</button>
         <button class="primary-button" @click="emit('save', draft)"><Check :size="16" />{{ t('保存设置') }}</button>
-      </div>
+      </DialogFooter>
     </div>
   </AppDialog>
 </template>
@@ -51,6 +51,7 @@
 <script setup lang="ts">
 import { ref } from 'vue';
 import { Check, Languages, ShieldCheck, X } from 'lucide-vue-next';
+import { DialogFooter } from 'familiar-vue/layout';
 import AppDialog from './AppDialog.vue';
 import BrandLogo from './BrandLogo.vue';
 import MemoryPanel from './MemoryPanel.vue';

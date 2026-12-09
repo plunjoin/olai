@@ -25,6 +25,7 @@ const dict: Record<string, string> = {
   '我的库': 'My library',
   '短片工坊': 'Short film studio',
   '创作设置': 'Creation settings',
+  '设置': 'Settings',
   '最近': 'Recent',
   '更多': 'More',
   '更多操作': 'More actions',

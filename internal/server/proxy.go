@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"errors"
+	"log"
 	"net/http"
 	"regexp"
 	"strconv"
@@ -111,12 +112,32 @@ func (s *Server) proxyError(w http.ResponseWriter, err error, upstreamStarted bo
 	}
 	switch {
 	case ctx.Err() == context.DeadlineExceeded:
+		logProxyFailure(r, "timeout", err)
 		writeError(w, http.StatusBadGateway, "创作请求超时，请稍后重试。")
 	case r.Context().Err() != nil:
 		writeError(w, http.StatusBadGateway, "请求已停止。")
 	default:
+		logProxyFailure(r, "response", err)
 		writeError(w, http.StatusBadGateway, "创作服务暂时无法完成请求，请稍后重试。")
 	}
+}
+
+var logURLRE = regexp.MustCompile(`(?i)\b(https?://[^/\s"'?#]+)[^\s"']*`)
+
+// logProxyFailure records why a creation request ended in the generic 502, so
+// the cause is visible in the container log. URLs are cut to their host because
+// generated media links may be signed; the browser still sees only the generic
+// message.
+func logProxyFailure(r *http.Request, stage string, err error) {
+	message := "<nil>"
+	if err != nil {
+		message = err.Error()
+	}
+	message = logURLRE.ReplaceAllString(message, "$1/…")
+	if len(message) > 500 {
+		message = message[:500] + "…"
+	}
+	log.Printf("proxy %s %s failed (%s): %s", r.Method, r.URL.Path, stage, message)
 }
 
 type flushWriter struct {

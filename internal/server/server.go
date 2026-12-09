@@ -165,6 +165,8 @@ func (s *Server) routes() *http.ServeMux {
 	mux.HandleFunc("GET /api/profile", s.handleProfileGet)
 	mux.HandleFunc("PUT /api/profile", s.handleProfileSave)
 	mux.HandleFunc("GET /api/messages", s.handleInbox)
+	mux.HandleFunc("GET /api/messages/media/{id}", s.handleMessageMedia)
+	mux.HandleFunc("GET /api/notifications", s.handleNotifications)
 	mux.HandleFunc("GET /api/users", s.handleUserSearch)
 	mux.HandleFunc("GET /api/users/{handle}", s.handlePublicProfile)
 	mux.HandleFunc("GET /api/users/{handle}/works", s.handleProfileWorks)
@@ -475,8 +477,8 @@ func (s *Server) handlePage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// The public plaza and download page are server-rendered for first paint
-	// and SEO. Studio, login and account depend on browser storage and use the
-	// SPA shell.
+	// and SEO. Studio, login, account and settings depend on browser storage
+	// and use the SPA shell.
 	if portalSSRPath(r.URL.Path) {
 		s.writePortalSSR(w, r, title, description, locale, noindex, user)
 		return
@@ -524,6 +526,11 @@ func pageCopy(pathname, locale string) (title, description string, noindex bool)
 			return "Account · Olai", "Manage your Olai account, credits and daily allowance.", true
 		}
 		return "账号中心 · Olai", "管理你的 Olai 账号、积分与每日额度。", true
+	case "/settings":
+		if en {
+			return "Settings · Olai", "Manage your profile privacy, message reminders and creation preferences.", true
+		}
+		return "设置 · Olai", "管理主页隐私、消息提醒与创作偏好。", true
 	}
 	if en {
 		return "Olai · Online AI Companion", "Olai is your AI companion and all-in-one creative space.", false

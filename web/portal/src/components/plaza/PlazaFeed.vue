@@ -1,22 +1,109 @@
+<script setup lang="ts">
+import { computed } from 'vue';
+import { Bookmark, CircleAlert, Image as ImageIcon, LoaderCircle, Search } from 'lucide-vue-next';
+import { MasonryGrid, SkeletonGrid } from 'familiar-vue/layout';
+import type { MasonryBreakpoint, MasonryItem } from 'familiar-vue/layout';
+import PlazaCard from './PlazaCard.vue';
+import { t } from '../../lib/i18n';
+import type { Asset } from '../../lib/types';
+
+type Filter = 'all' | 'image' | 'video' | 'music' | 'favorites';
+
+const props = defineProps<{
+  assets: readonly Asset[];
+  visible: readonly Asset[];
+  loading: boolean;
+  loadingMore: boolean;
+  error: string;
+  filter: Filter;
+  detailOpen: boolean;
+  reachedEnd: boolean;
+  sentinel: HTMLElement | null;
+}>();
+
+const emit = defineEmits<{
+  open: [asset: Asset, event: MouseEvent];
+  favorite: [asset: Asset];
+  download: [asset: Asset];
+  share: [asset: Asset];
+  report: [asset: Asset];
+  tag: [tag: string];
+  reload: [];
+  showAll: [];
+  resetFilters: [];
+  loadMore: [];
+  'update:sentinel': [element: HTMLElement | null];
+}>();
+
+// The column count and the gap are one source of truth: the grid places the
+// cards in JS and draws the same columns in CSS. The breakpoints only ever
+// narrow the layout, and they are read after mount so the server render and
+// the first client render agree.
+const columns = computed(() => props.detailOpen ? 3 : 5);
+const gap = computed(() => props.detailOpen ? 12 : 18);
+
+const breakpoints = computed<MasonryBreakpoint[]>(() => [
+  { max: 1500, columns: props.detailOpen ? 3 : 4 },
+  { max: 1023, columns: 3, gap: 14 },
+  { max: 760, columns: 2, gap: 12 },
+  { max: 420, gap: 10 },
+]);
+
+function ratioOf(asset: Asset): string {
+  if (asset.kind === 'image') {
+    if (asset.imageWidth && asset.imageHeight) return `${asset.imageWidth} / ${asset.imageHeight}`;
+    return '4 / 5';
+  }
+  if (asset.kind === 'video') return '16 / 10';
+  return '1 / 1';
+}
+
+const visibleItems = computed(() => props.visible);
+
+const cards = computed<MasonryItem[]>(() => visibleItems.value.map(asset => ({
+  id: asset.id,
+  asset,
+  ratio: ratioOf(asset),
+})));
+
+function setSentinel(element: unknown) {
+  const node = element instanceof HTMLElement ? element : null;
+  if (node !== props.sentinel) emit('update:sentinel', node);
+}
+</script>
+
 <template>
   <div class="plaza-feed">
-    <div v-if="loading && !assets.length" class="plaza-masonry plaza-skeletons" aria-busy="true" aria-live="polite">
-      <div v-for="index in 16" :key="index" class="plaza-skeleton" :class="`is-${index % 4}`"><span /><i /></div>
-    </div>
-    <div v-else-if="visible.length" class="plaza-masonry">
-      <PlazaCard
-        v-for="asset in visible"
-        :key="asset.id"
-        :asset="asset"
-        :favorite="Boolean(asset.favorite)"
-        @open="(asset, event) => emit('open', asset, event)"
-        @favorite="emit('favorite', $event)"
-        @download="emit('download', $event)"
-        @share="emit('share', $event)"
-        @report="emit('report', $event)"
-        @tag="emit('tag', $event)"
-      />
-    </div>
+    <SkeletonGrid
+      v-if="loading && !assets.length"
+      :columns="columns"
+      :gap="gap"
+      :breakpoints="breakpoints"
+      :count="12"
+      class-name="plaza-masonry plaza-skeletons"
+    />
+    <MasonryGrid
+      v-else-if="cards.length"
+      :items="cards"
+      :columns="columns"
+      :gap="gap"
+      :breakpoints="breakpoints"
+      class-name="plaza-masonry"
+    >
+      <template #card="{ item }">
+        <PlazaCard
+          :asset="item.asset as Asset"
+          :favorite="Boolean((item.asset as Asset).favorite)"
+          :ratio="item.ratio as string"
+          @open="(asset, event) => emit('open', asset, event)"
+          @favorite="emit('favorite', $event)"
+          @download="emit('download', $event)"
+          @share="emit('share', $event)"
+          @report="emit('report', $event)"
+          @tag="emit('tag', $event)"
+        />
+      </template>
+    </MasonryGrid>
     <div v-else-if="!detailOpen" class="plaza-empty">
       <template v-if="error && !assets.length">
         <CircleAlert :size="30" />
@@ -55,43 +142,3 @@
     </div>
   </div>
 </template>
-
-<script setup lang="ts">
-import { Bookmark, CircleAlert, Image as ImageIcon, LoaderCircle, Search } from 'lucide-vue-next';
-import PlazaCard from './PlazaCard.vue';
-import { t } from '../../lib/i18n';
-import type { Asset } from '../../lib/types';
-
-type Filter = 'all' | 'image' | 'video' | 'music' | 'favorites';
-
-const props = defineProps<{
-  assets: readonly Asset[];
-  visible: readonly Asset[];
-  loading: boolean;
-  loadingMore: boolean;
-  error: string;
-  filter: Filter;
-  detailOpen: boolean;
-  reachedEnd: boolean;
-  sentinel: HTMLElement | null;
-}>();
-
-const emit = defineEmits<{
-  open: [asset: Asset, event: MouseEvent];
-  favorite: [asset: Asset];
-  download: [asset: Asset];
-  share: [asset: Asset];
-  report: [asset: Asset];
-  tag: [tag: string];
-  reload: [];
-  showAll: [];
-  resetFilters: [];
-  loadMore: [];
-  'update:sentinel': [element: HTMLElement | null];
-}>();
-
-function setSentinel(element: unknown) {
-  const node = element instanceof HTMLElement ? element : null;
-  if (node !== props.sentinel) emit('update:sentinel', node);
-}
-</script>

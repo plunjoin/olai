@@ -138,10 +138,12 @@
               :aria-label="t('使用案例：{title}', { title: item.title })"
               @click="fillCase(item)"
             >
-              <span class="case-tile-media">
-                <img v-if="item.cover" :src="item.cover" alt="" loading="lazy" />
-                <span v-else class="case-tile-art"><ImageIcon v-if="kind === 'image'" :size="30" /><Video v-else-if="kind === 'video'" :size="30" /><Music2 v-else :size="30" /></span>
-              </span>
+              <SafeImage
+                class-name="case-tile-media"
+                image-class-name="case-tile-cover"
+                :src="item.cover"
+                :fallback="kind === 'music' ? 'music' : kind === 'video' ? 'video' : 'image'"
+              />
               <span class="case-tile-caption"><strong>{{ item.title }}</strong><small>{{ item.meta || t('示例') }}</small></span>
             </button>
           </div>
@@ -155,6 +157,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import { ArrowUpRight, FileText, Image as ImageIcon, LoaderCircle, Music2, Sparkles, Video, WandSparkles } from 'lucide-vue-next';
+import { SafeImage } from 'familiar-vue/layout';
 import AccountAvatar from './AccountAvatar.vue';
 import AssetCard from './AssetCard.vue';
 import BrandLogo from './BrandLogo.vue';
@@ -577,7 +580,9 @@ onMounted(async () => {
         prompt: asset.prompt,
         style: asset.song?.style || '',
         meta: [asset.options.aspect_ratio, asset.options.image_size || asset.options.resolution].filter(Boolean).join(' · ') || t('作品广场'),
-        cover: asset.thumbnail || asset.url || asset.coverThumbnail || asset.coverUrl,
+        cover: asset.kind === 'music'
+          ? asset.coverThumbnail || asset.coverUrl || asset.thumbnail
+          : asset.thumbnail || asset.url || asset.coverThumbnail || asset.coverUrl,
         instrumental: asset.song?.instrumental,
         ratio: typeof asset.options.aspect_ratio === 'string' ? asset.options.aspect_ratio : undefined,
         quality: typeof asset.options.image_size === 'string'

@@ -1,15 +1,108 @@
 package server
 
 import (
+	"encoding/json"
+	"errors"
 	"net/http"
 	"regexp"
+	"strings"
 	"time"
 	"unicode/utf8"
 
 	"olai/internal/gallery"
+	"olai/internal/media"
 	"olai/internal/secure"
 	"olai/internal/store"
 )
+
+// messageImageMax is how many pictures one private message may carry.
+const messageImageMax = 4
+
+var messageMediaID = regexp.MustCompile(`^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$`)
+
+// messageImageMimes are the pictures the composer offers. Anything else stays
+// private, including svg, which a browser would run as a page.
+var messageImageMimes = map[string]bool{
+	"image/png": true, "image/jpeg": true, "image/webp": true, "image/gif": true,
+}
+
+// mayMessage applies the recipient's permission. "followers" means the sender
+// follows them; "following" means they follow the sender; "mutual" needs both.
+func (s *Server) mayMessage(r *http.Request, senderID string, recipient store.Profile) (bool, error) {
+	senderFollows, err := s.DB.IsFollowing(r.Context(), senderID, recipient.UserID)
+	if err != nil {
+		return false, err
+	}
+	recipientFollows, err := s.DB.IsFollowing(r.Context(), recipient.UserID, senderID)
+	if err != nil {
+		return false, err
+	}
+	return store.MayMessage(recipient.MessagePermission, senderFollows, recipientFollows), nil
+}
+
+// messageImages checks every picture the sender attached. Each one has to be
+// an image this account uploaded, addressed as /api/media/<uuid>. The stored
+// value is only the id; the response rewrites it to a route the other person
+// in the conversation can open.
+func (s *Server) messageImages(r *http.Request, senderID string, raw any) ([]string, bool) {
+	if raw == nil {
+		return nil, true
+	}
+	list, ok := raw.([]any)
+	if !ok || len(list) > messageImageMax {
+		return nil, false
+	}
+	ids := make([]string, 0, len(list))
+	seen := map[string]bool{}
+	for _, item := range list {
+		object, ok := item.(map[string]any)
+		if !ok {
+			return nil, false
+		}
+		url, _ := object["url"].(string)
+		id := strings.TrimPrefix(url, "/api/media/")
+		if id == url || !messageMediaID.MatchString(id) || seen[id] {
+			return nil, false
+		}
+		seen[id] = true
+		row, err := s.DB.MediaByID(r.Context(), id)
+		if err != nil || row == nil || row.Owner != "user:"+senderID || !messageImageMimes[row.Mime] {
+			return nil, false
+		}
+		ids = append(ids, id)
+	}
+	return ids, true
+}
+
+func messageImageURLs(raw string) []any {
+	if strings.TrimSpace(raw) == "" {
+		return nil
+	}
+	var ids []string
+	if err := json.Unmarshal([]byte(raw), &ids); err != nil {
+		return nil
+	}
+	out := make([]any, 0, len(ids))
+	for _, id := range ids {
+		if !messageMediaID.MatchString(id) {
+			continue
+		}
+		out = append(out, map[string]any{"url": "/api/messages/media/" + id})
+	}
+	return out
+}
+
+// inboxPreview is the one line under a conversation. A picture with no text
+// has nothing else to show, so the list says so instead of looking empty.
+func inboxPreview(body, images string) string {
+	if body != "" {
+		return body
+	}
+	if len(messageImageURLs(images)) > 0 {
+		return "［图片］"
+	}
+	return ""
+}
 
 func (s *Server) handleInbox(w http.ResponseWriter, r *http.Request) {
 	user, ok := s.requireUser(w, r)
@@ -33,7 +126,7 @@ func (s *Server) handleInbox(w http.ResponseWriter, r *http.Request) {
 			"with": map[string]any{
 				"id": item.OtherHandle, "name": publicProfileName(item.OtherName), "avatar": gallery.PublicAvatar(item.OtherUserID, item.OtherAvatar),
 			},
-			"last": item.LastBody, "mine": item.LastSenderID == user.ID,
+			"last": inboxPreview(item.LastBody, item.LastImages), "mine": item.LastSenderID == user.ID,
 			"updatedAt": item.UpdatedAt, "unread": item.Unread,
 		})
 	}
@@ -62,9 +155,16 @@ func (s *Server) handleConversation(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusForbidden, "无法给这位用户发私信。")
 		return
 	}
-	if r.Method == http.MethodPost && !profile.AllowMessages {
-		writeError(w, http.StatusForbidden, "这位用户没有开放私信。")
-		return
+	if r.Method == http.MethodPost {
+		allowed, err := s.mayMessage(r, user.ID, *profile)
+		if err != nil {
+			writeError(w, http.StatusServiceUnavailable, "私信暂不可用，请稍后重试。")
+			return
+		}
+		if !allowed {
+			writeError(w, http.StatusForbidden, "这位用户没有开放私信。")
+			return
+		}
 	}
 	conversation, err := s.DB.OpenConversation(r.Context(), secure.ID(), user.ID, profile.UserID)
 	if err != nil {
@@ -79,13 +179,46 @@ func (s *Server) handleConversation(w http.ResponseWriter, r *http.Request) {
 		}
 		body, _ := input["body"].(string)
 		body = cleanText(body, messageMax)
-		if body == "" || utf8.RuneCountInString(body) > messageMax {
+		replyTo, _ := input["replyTo"].(string)
+		replyTo = cleanText(replyTo, 80)
+		replyToID, _ := input["replyToId"].(string)
+		replyToID = strings.TrimSpace(replyToID)
+		if replyToID != "" {
+			if !messageMediaID.MatchString(replyToID) {
+				writeError(w, http.StatusBadRequest, "回复的消息不存在。")
+				return
+			}
+			inConversation, err := s.DB.DirectMessageIn(r.Context(), conversation.ID, replyToID)
+			if err != nil {
+				writeError(w, http.StatusServiceUnavailable, "私信暂不可用，请稍后重试。")
+				return
+			}
+			if !inConversation {
+				writeError(w, http.StatusBadRequest, "回复的消息不存在。")
+				return
+			}
+		}
+		images, ok := s.messageImages(r, user.ID, input["images"])
+		if !ok {
+			writeError(w, http.StatusBadRequest, "图片无效，请重新选择后再发送。")
+			return
+		}
+		if (body == "" && len(images) == 0) || utf8.RuneCountInString(body) > messageMax {
 			writeError(w, http.StatusBadRequest, "私信不能为空，也不能超过 2000 字。")
 			return
 		}
+		encoded := ""
+		if len(images) > 0 {
+			raw, err := json.Marshal(images)
+			if err != nil {
+				writeError(w, http.StatusServiceUnavailable, "私信暂不可用，请稍后重试。")
+				return
+			}
+			encoded = string(raw)
+		}
 		message := store.DirectMessage{
 			ID: secure.ID(), ConversationID: conversation.ID, SenderID: user.ID,
-			Body: body, CreatedAt: time.Now().UnixMilli(),
+			Body: body, Images: encoded, ReplyTo: replyTo, ReplyToID: replyToID, CreatedAt: time.Now().UnixMilli(),
 		}
 		if err := s.DB.AddDirectMessage(r.Context(), message); err != nil {
 			writeError(w, http.StatusServiceUnavailable, "私信暂不可用，请稍后重试。")
@@ -101,11 +234,117 @@ func (s *Server) handleConversation(w http.ResponseWriter, r *http.Request) {
 	out := make([]any, 0, len(messages))
 	for index := len(messages) - 1; index >= 0; index-- {
 		message := messages[index]
-		out = append(out, map[string]any{
+		item := map[string]any{
 			"id": message.ID, "body": message.Body, "mine": message.SenderID == user.ID, "createdAt": message.CreatedAt,
-		})
+		}
+		if images := messageImageURLs(message.Images); len(images) > 0 {
+			item["images"] = images
+		}
+		if message.ReplyTo != "" {
+			item["replyTo"] = message.ReplyTo
+		}
+		if message.ReplyToID != "" {
+			item["replyToId"] = message.ReplyToID
+		}
+		out = append(out, item)
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"id": conversation.ID, "messages": out})
+}
+
+// handleMessageMedia serves a picture that was sent inside a conversation. The
+// private media route only opens for the account that uploaded it, so the other
+// person would see nothing. This route opens it for either member, and only
+// when a message in their conversation names the picture.
+func (s *Server) handleMessageMedia(w http.ResponseWriter, r *http.Request) {
+	user, ok := s.requireUser(w, r)
+	if !ok {
+		return
+	}
+	id := r.PathValue("id")
+	if !messageMediaID.MatchString(id) {
+		writeError(w, http.StatusNotFound, "图片不存在或无权查看。")
+		return
+	}
+	visible, err := s.DB.MessageMediaVisible(r.Context(), user.ID, id)
+	if err != nil {
+		writeError(w, http.StatusServiceUnavailable, "图片暂不可用，请稍后重试。")
+		return
+	}
+	if !visible {
+		writeError(w, http.StatusNotFound, "图片不存在或无权查看。")
+		return
+	}
+	row, err := s.DB.MediaByID(r.Context(), id)
+	if errors.Is(err, store.ErrNotFound) || row == nil || !messageImageMimes[row.Mime] {
+		writeError(w, http.StatusNotFound, "图片不存在或无权查看。")
+		return
+	}
+	if err != nil {
+		writeError(w, http.StatusServiceUnavailable, "图片暂不可用，请稍后重试。")
+		return
+	}
+	if !s.Media.Enabled() {
+		mediaFailure(w, r, &media.Error{Status: http.StatusServiceUnavailable, Code: "MEDIA_UNAVAILABLE", Message: "私有媒体服务暂不可用。"})
+		return
+	}
+	if err := s.Media.AssertMediaOrigin(r, false); err != nil {
+		mediaFailure(w, r, err)
+		return
+	}
+	identity, err := s.Media.Identify(r.Context(), w, r)
+	if err != nil {
+		mediaFailure(w, r, err)
+		return
+	}
+	if err := s.Media.ServeMedia(r.Context(), w, r, identity, row); err != nil {
+		mediaFailure(w, r, err)
+	}
+}
+
+func (s *Server) handleNotifications(w http.ResponseWriter, r *http.Request) {
+	user, ok := s.requireUser(w, r)
+	if !ok {
+		return
+	}
+	kind := r.URL.Query().Get("kind")
+	if kind != "" && !store.ValidNoticeKind(kind) {
+		writeError(w, http.StatusBadRequest, "通知类型无效。")
+		return
+	}
+	items, err := s.DB.Notifications(r.Context(), user.ID, kind, 50, 0)
+	if err != nil {
+		writeError(w, http.StatusServiceUnavailable, "通知暂不可用，请稍后重试。")
+		return
+	}
+	counts, err := s.DB.UnreadNotificationCounts(r.Context(), user.ID)
+	if err != nil {
+		writeError(w, http.StatusServiceUnavailable, "通知暂不可用，请稍后重试。")
+		return
+	}
+	// Opening a tab marks that tab read. The counts above are from before that,
+	// so the badge the reader just opened still shows what was waiting.
+	if kind != "" {
+		_ = s.DB.MarkNotificationsRead(r.Context(), user.ID, kind, time.Now().UnixMilli())
+	}
+	out := make([]any, 0, len(items))
+	for _, item := range items {
+		title, excerpt := store.ParseNoticeText(item.Body)
+		row := map[string]any{
+			"id": item.ID, "kind": item.Kind, "createdAt": item.CreatedAt, "read": item.ReadAt != 0,
+			"title": title, "excerpt": excerpt,
+		}
+		if item.WorkKey != "" {
+			row["workId"] = "gallery_" + item.WorkKey
+		}
+		if item.ActorID != "" {
+			row["actor"] = map[string]any{
+				"id": item.ActorHandle, "name": publicProfileName(store.DisplayName(item.ActorName, item.ActorEmail)),
+				"avatar": gallery.PublicAvatar(item.ActorID, item.ActorAvatar),
+			}
+		}
+		out = append(out, row)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"notifications": out, "unread": counts})
 }
 
 func (s *Server) handleFavoriteFolders(w http.ResponseWriter, r *http.Request) {

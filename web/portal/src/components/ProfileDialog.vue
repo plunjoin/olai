@@ -46,12 +46,12 @@
           <p class="profile-dialog-hint">{{ t('昵称会显示在工作台与账号中心，最多 24 个字符；留空时显示邮箱前缀。') }}</p>
           <p class="profile-dialog-email">{{ t('登录邮箱：{email}', { email: user.email }) }}</p>
         </div>
-        <div class="modal-footer">
+        <DialogFooter class-name="modal-footer">
           <button type="button" class="secondary-button" :disabled="modalBusy" @click="close">{{ t('取消') }}</button>
           <button type="submit" class="primary-button" :disabled="modalBusy || !changed || !validProfileName(normalized)">
             {{ busy ? t('保存中…') : t('保存资料') }}
           </button>
-        </div>
+        </DialogFooter>
       </form>
     </div>
   </AppDialog>
@@ -60,6 +60,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
 import { LoaderCircle, Upload, X } from 'lucide-vue-next';
+import { DialogFooter } from 'familiar-vue/layout';
 import AppDialog from './AppDialog.vue';
 import AccountAvatar from './AccountAvatar.vue';
 import type { Account } from '../lib/account';

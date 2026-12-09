@@ -5,6 +5,7 @@ import (
 	"crypto/tls"
 	"errors"
 	"io"
+	"log"
 	"net"
 	"net/http"
 	"net/netip"
@@ -58,19 +59,36 @@ func PublicMediaIP(ip netip.Addr) bool {
 
 var ErrImport = errors.New("媒体来源暂时无法读取。")
 
-func (m *Manager) allowedImportURL(source string) (*url.URL, error) {
-	parsed, err := url.Parse(source)
-	if err != nil {
-		return nil, errors.New("此媒体来源尚未被服务端允许，请联系管理员配置媒体来源。")
-	}
-	hosts := []string{}
-	for _, item := range strings.Split(m.Settings.Get("OSS_IMPORT_HOSTS"), ",") {
+// builtinImportHosts are the public media hosts the AI gateway hands back for
+// generated work. They are always importable, so a provider moving its CDN does
+// not turn every finished song into a 502 until an operator edits
+// OSS_IMPORT_HOSTS. Flow Music serves clips and covers from media.flowmusic.app
+// (it moved there from storage.googleapis.com, which the gateway still uses as a
+// fallback for clips without an audio_url).
+var builtinImportHosts = []string{"media.flowmusic.app", "storage.googleapis.com"}
+
+// ImportHosts returns the exact hostnames remote media may be imported from:
+// the built-in provider hosts, the configured OSS_IMPORT_HOSTS and the gateway.
+func ImportHosts(configured, gatewayBase string) []string {
+	hosts := append([]string{}, builtinImportHosts...)
+	for _, item := range strings.Split(configured, ",") {
 		if host := strings.ToLower(strings.TrimSpace(item)); host != "" {
 			hosts = append(hosts, host)
 		}
 	}
-	if base, err := url.Parse(m.Settings.Get("AI_API_BASE_URL")); err == nil && base.Hostname() != "" {
+	if base, err := url.Parse(gatewayBase); err == nil && base.Hostname() != "" {
 		hosts = append(hosts, strings.ToLower(base.Hostname()))
+	}
+	return hosts
+}
+
+var errImportNotAllowed = errors.New("此媒体来源尚未被服务端允许，请联系管理员配置媒体来源。")
+
+// checkImportURL validates one import address against the allowlist.
+func checkImportURL(source string, hosts []string) (*url.URL, error) {
+	parsed, err := url.Parse(source)
+	if err != nil {
+		return nil, errImportNotAllowed
 	}
 	hostname := strings.ToLower(parsed.Hostname())
 	allowed := false
@@ -82,9 +100,15 @@ func (m *Manager) allowedImportURL(source string) (*url.URL, error) {
 	}
 	if parsed.Scheme != "https" || (parsed.Port() != "" && parsed.Port() != "443") || parsed.User != nil ||
 		parsed.Fragment != "" || !allowed || net.ParseIP(strings.Trim(hostname, "[]")) != nil {
-		return nil, errors.New("此媒体来源尚未被服务端允许，请联系管理员配置媒体来源。")
+		// Only the hostname is logged: generated media URLs can be signed.
+		log.Printf("media import rejected: host %q is not an allowed https media source (OSS_IMPORT_HOSTS)", hostname)
+		return nil, errImportNotAllowed
 	}
 	return parsed, nil
+}
+
+func (m *Manager) allowedImportURL(source string) (*url.URL, error) {
+	return checkImportURL(source, ImportHosts(m.Settings.Get("OSS_IMPORT_HOSTS"), m.Settings.Get("AI_API_BASE_URL")))
 }
 
 type downloadedMedia struct {
@@ -143,6 +167,7 @@ func (m *Manager) ImportRemoteMedia(ctx context.Context, source string) (*downlo
 		request.Header.Set("Accept-Encoding", "identity")
 		response, err := client.Do(request)
 		if err != nil {
+			log.Printf("media import failed: host %q request error", parsed.Hostname())
 			return nil, ErrImport
 		}
 		if response.StatusCode >= 300 && response.StatusCode <= 399 && response.Header.Get("Location") != "" {
@@ -157,6 +182,7 @@ func (m *Manager) ImportRemoteMedia(ctx context.Context, source string) (*downlo
 		}
 		if response.StatusCode != http.StatusOK {
 			response.Body.Close()
+			log.Printf("media import failed: host %q returned HTTP %d", parsed.Hostname(), response.StatusCode)
 			return nil, errors.New("媒体来源无法读取或文件过大。")
 		}
 		if encoding := response.Header.Get("Content-Encoding"); encoding != "" && encoding != "identity" {

@@ -893,14 +893,23 @@ func (m *Manager) SetFavorite(ctx context.Context, viewer, id string, add bool) 
 			return nil, err
 		}
 	}
+	var added bool
 	var err error
 	if add {
-		_, err = m.DB.AddGalleryFavorite(ctx, viewer, key)
+		added, err = m.DB.AddGalleryFavorite(ctx, viewer, key)
 	} else {
 		_, err = m.DB.RemoveGalleryFavorite(ctx, viewer, key)
 	}
 	if err != nil {
 		return nil, unavailable()
+	}
+	// A repeat favorite changes nothing, so it does not remind the owner again.
+	// Removing one never does. The record was already checked public above.
+	if added {
+		record, value, err := m.publicRecord(ctx, key)
+		if err == nil && record != nil {
+			m.notifyLike(ctx, record.UserID, viewer, key, noticeTitle(value))
+		}
 	}
 	stats, err := m.DB.GalleryStatsFor(ctx, []string{key})
 	if err != nil {
@@ -1236,6 +1245,9 @@ func (m *Manager) AddComment(ctx context.Context, r *http.Request, user *store.S
 	commentID := secure.ID()
 	if err := m.DB.AddGalleryComment(ctx, commentID, key, user.ID, body, now.UnixMilli()); err != nil {
 		return nil, unavailable()
+	}
+	if record, value, err := m.publicRecord(ctx, key); err == nil && record != nil {
+		m.notifyComment(ctx, record.UserID, user.ID, key, noticeTitle(value), body)
 	}
 	total, err := m.DB.GalleryCommentTotal(ctx, key)
 	if err != nil {

@@ -8,6 +8,7 @@ import StudioPage from './pages/StudioPage.vue';
 import NotFoundPage from './pages/NotFoundPage.vue';
 import ProfilePage from './pages/ProfilePage.vue';
 import MessagesPage from './pages/MessagesPage.vue';
+import SettingsPage from './pages/SettingsPage.vue';
 
 const routes = [
   { path: '/', name: 'home', component: GalleryPage },
@@ -15,6 +16,7 @@ const routes = [
   { path: '/setup', name: 'setup', component: SetupPage },
   { path: '/login', name: 'login', component: LoginPage },
   { path: '/account', name: 'account', component: AccountPage },
+  { path: '/settings', name: 'settings', component: SettingsPage },
   { path: '/u/:handle', name: 'profile', component: ProfilePage },
   { path: '/messages/:handle?', name: 'messages', component: MessagesPage },
   { path: '/chat/:conversationId?', name: 'chat', component: StudioPage, props: (route: any) => ({ view: 'chat', conversationId: route.params.conversationId || '' }) },

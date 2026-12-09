@@ -141,6 +141,22 @@ func (s *Server) loadProfile(ctx context.Context, userID string) (store.Profile,
 	return *profile, nil
 }
 
+// savedMessagePermission reads the new field when the client sends one. An
+// older client only knows the boolean, and false still means nobody may
+// write. True does not reopen a narrower choice the account already made.
+func savedMessagePermission(input map[string]any, current store.Profile) string {
+	if raw, exists := input["messagePermission"]; exists {
+		text, _ := raw.(string)
+		return store.NormalizeMessagePermission(text)
+	}
+	if raw, exists := input["allowMessages"]; exists {
+		if flag, ok := raw.(bool); ok && !flag {
+			return store.MessageNone
+		}
+	}
+	return current.MessagePermission
+}
+
 func boolField(input map[string]any, name string, fallback bool) bool {
 	value, ok := input[name]
 	if !ok {
@@ -231,6 +247,9 @@ func profilePayload(profile store.Profile) map[string]any {
 		"showWorks": profile.ShowWorks, "showFavorites": profile.ShowFavorites,
 		"showBio": profile.ShowBio, "showJoined": profile.ShowJoined,
 		"showFollows": profile.ShowFollows, "allowMessages": profile.AllowMessages,
+		"messagePermission": profile.MessagePermission,
+		"notifyReply":       profile.NotifyReply, "notifyMention": profile.NotifyMention,
+		"notifyLike": profile.NotifyLike, "notifySystem": profile.NotifySystem,
 		"banner": profile.Banner,
 	}
 }
@@ -295,6 +314,15 @@ func (s *Server) handleProfileSave(w http.ResponseWriter, r *http.Request) {
 		}
 		banner = resolved
 	}
+	if raw, exists := input["messagePermission"]; exists {
+		text, _ := raw.(string)
+		switch text {
+		case store.MessageEveryone, store.MessageFollowers, store.MessageFollowing, store.MessageMutual, store.MessageNone:
+		default:
+			writeError(w, http.StatusBadRequest, "私信权限无效。")
+			return
+		}
+	}
 	next := store.Profile{
 		UserID: user.ID, Handle: handle, Bio: bio, Website: website,
 		ShowWorks:     boolField(input, "showWorks", current.ShowWorks),
@@ -302,14 +330,22 @@ func (s *Server) handleProfileSave(w http.ResponseWriter, r *http.Request) {
 		ShowBio:       boolField(input, "showBio", current.ShowBio),
 		ShowJoined:    boolField(input, "showJoined", current.ShowJoined),
 		ShowFollows:   boolField(input, "showFollows", current.ShowFollows),
-		AllowMessages: boolField(input, "allowMessages", current.AllowMessages),
-		Banner:        banner,
-		UpdatedAt:     time.Now().UnixMilli(),
+		// AllowMessages is no longer what gets stored. SaveProfile derives that
+		// column from MessagePermission, and a save that only touches the cover
+		// has to keep the permission the account already chose.
+		MessagePermission: savedMessagePermission(input, current),
+		NotifyReply:       boolField(input, "notifyReply", current.NotifyReply),
+		NotifyMention:     boolField(input, "notifyMention", current.NotifyMention),
+		NotifyLike:        boolField(input, "notifyLike", current.NotifyLike),
+		NotifySystem:      boolField(input, "notifySystem", current.NotifySystem),
+		Banner:            banner,
+		UpdatedAt:         time.Now().UnixMilli(),
 	}
 	if err := s.DB.SaveProfile(r.Context(), next); err != nil {
 		writeError(w, http.StatusServiceUnavailable, "个人资料暂不可用，请稍后重试。")
 		return
 	}
+	next.AllowMessages = store.NormalizeMessagePermission(next.MessagePermission) != store.MessageNone
 	writeJSON(w, http.StatusOK, map[string]any{"profile": profilePayload(next)})
 }
 
@@ -383,7 +419,19 @@ func (s *Server) handlePublicProfile(w http.ResponseWriter, r *http.Request) {
 			result["followers"] = counts.Followers
 			result["following"] = counts.Following
 		}
-		result["canMessage"] = (profile.AllowMessages || self) && !blocked && !self
+		canMessage := false
+		if !self && !blocked && viewer != nil {
+			// following is already "viewer follows this profile". The other
+			// direction is whether they follow the viewer, which "following" and
+			// "mutual" both need.
+			recipientFollows, err := s.DB.IsFollowing(r.Context(), profile.UserID, viewer.ID)
+			if err != nil {
+				writeError(w, http.StatusServiceUnavailable, "个人主页暂不可用，请稍后重试。")
+				return
+			}
+			canMessage = store.MayMessage(profile.MessagePermission, following, recipientFollows)
+		}
+		result["canMessage"] = canMessage && !blocked && !self
 		result["works"] = profile.ShowWorks || self
 		result["favorites"] = (profile.ShowFavorites || self) && !blocked
 		if profile.ShowWorks || self {

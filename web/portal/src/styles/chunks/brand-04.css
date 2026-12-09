@@ -113,7 +113,7 @@
   .field-label input, .field-label textarea, .field-label select, .prompt-input, .password-field input, .session-search, .search-input input { font-size: 16px; }
   .modal-heading { padding: 20px; }
   .modal-heading h2 { font-size: 17px; }
-  .modal-footer { padding: 15px 20px; }
+  .modal-footer { padding: 15px 20px; --fv-dialog-footer-padding: 15px 20px; }
   .section-title-row { gap: 8px; flex-wrap: wrap; }
   .action-dialog { padding: 26px 23px; }
   .toast { right: 16px; bottom: 16px; font-size: 11px; }

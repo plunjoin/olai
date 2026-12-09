@@ -317,11 +317,11 @@ body.plaza-body::-webkit-scrollbar-thumb:hover { background: rgba(30, 28, 25, 0.
    Waterfall cards
    -------------------------------------------------------------------------- */
 
-.plaza-masonry { columns: 5 218px; column-gap: 18px; }
+/* The column count and the gap are owned by the masonry grid component, so
+   the JavaScript placement and the CSS grid always agree. */
+.plaza-masonry { align-items: start; }
 .plaza-card {
   position: relative;
-  break-inside: avoid;
-  margin: 0 0 22px;
   min-width: 0;
 }
 .plaza-card-visual {
@@ -471,9 +471,6 @@ a.plaza-card-author:hover .plaza-card-author-name { color: var(--plaza-ink); }
 }
 /* Public tags under a card: one click filters the plaza to that tag. */
 .plaza-card-tags {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
   gap: 5px;
   padding: 7px 2px 0;
 }
@@ -581,9 +578,8 @@ a.plaza-card-author:hover .plaza-card-author-name { color: var(--plaza-ink); }
   box-shadow: 0 36px 90px -64px rgba(30, 28, 25, 0.7), 0 4px 18px -8px rgba(30, 28, 25, 0.12);
 }
 .plaza-detail:focus { outline: none; }
-/* The feed beside an open work uses a tighter three-column waterfall. */
-.plaza-content.has-detail .plaza-masonry { columns: 3 140px; column-gap: 12px; }
-.plaza-content.has-detail .plaza-card { margin-bottom: 14px; }
+/* The feed beside an open work uses a tighter three-column waterfall; the
+   column count follows the `detailOpen` state of the feed component. */
 .plaza-detail.is-closing { animation: plaza-detail-out 0.15s ease forwards; }
 @keyframes plaza-detail-out {
   to { opacity: 0; transform: scale(0.992); }
@@ -1123,25 +1119,12 @@ a.plaza-comment-person:hover { background: var(--plaza-soft); }
    Loading, empty state, infinite-scroll sentinel
    -------------------------------------------------------------------------- */
 
-.plaza-skeletons .plaza-skeleton { break-inside: avoid; margin-bottom: 20px; }
-.plaza-skeleton > span {
-  display: block;
-  height: 260px;
-  border-radius: var(--plaza-radius);
+.plaza-skeletons .fv-skeleton-media { border-radius: var(--plaza-radius); }
+.plaza-skeletons .fv-skeleton-media,
+.plaza-skeletons .fv-skeleton-line {
   background: linear-gradient(90deg, #ebe6de 25%, #f4f1eb 50%, #ebe6de 75%);
   background-size: 240% 100%;
   animation: plaza-shimmer 1.5s ease infinite;
-}
-.plaza-skeleton.is-1 > span { height: 210px; }
-.plaza-skeleton.is-2 > span { height: 320px; }
-.plaza-skeleton.is-3 > span { height: 170px; }
-.plaza-skeleton > i {
-  display: block;
-  width: 48%;
-  height: 9px;
-  margin: 10px 2px 0;
-  border-radius: 5px;
-  background: #eae5dc;
 }
 @keyframes plaza-shimmer {
   from { background-position: 140% 0; }
@@ -1221,7 +1204,6 @@ a.plaza-comment-person:hover { background: var(--plaza-soft); }
    -------------------------------------------------------------------------- */
 
 @media (max-width: 1500px) {
-  .plaza-masonry { columns: 4 220px; }
   .plaza-detail { grid-template-columns: minmax(0, 1.3fr) minmax(284px, 0.7fr); }
 }
 /* The split needs enough room for a readable stage; below this the detail
@@ -1245,8 +1227,6 @@ a.plaza-comment-person:hover { background: var(--plaza-soft); }
   .plaza-topbar { padding: 12px 20px; }
   .plaza-tabs { padding: 4px 20px 12px; top: 72px; }
   .plaza-content { padding: 4px 20px 52px; }
-  .plaza-masonry { columns: 3 190px; column-gap: 14px; }
-  .plaza-card { margin-bottom: 18px; }
 }
 @media (max-width: 760px) {
   .plaza-rail {
@@ -1284,8 +1264,6 @@ a.plaza-comment-person:hover { background: var(--plaza-soft); }
   .plaza-sort button { padding: 0 7px; }
   .plaza-sort button svg { display: none; }
   .plaza-content { padding: 2px 14px 40px; }
-  .plaza-masonry { columns: 2 150px; column-gap: 12px; }
-  .plaza-card { margin-bottom: 15px; }
   .plaza-card-visual { border-radius: 13px; }
   .plaza-detail { border-radius: 17px; }
   .plaza-detail-stage-wrap { height: min(52vh, 440px); padding: 12px; }
@@ -1302,7 +1280,6 @@ a.plaza-comment-person:hover { background: var(--plaza-soft); }
   .plaza-toast { left: 12px; right: 12px; bottom: 74px; justify-content: center; }
 }
 @media (max-width: 420px) {
-  .plaza-masonry { columns: 2 128px; column-gap: 10px; }
   .plaza-card-author-name { font-size: 11px; }
   .plaza-sort { display: none; }
 }

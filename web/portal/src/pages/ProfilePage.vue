@@ -2,12 +2,6 @@
   <div class="plaza-shell profile-shell">
     <PlazaRail :user="me" :short-film="shortFilm" />
     <div class="plaza-main">
-      <header class="profile-bar">
-        <RouterLink to="/" class="profile-back"><ArrowLeft :size="16" />{{ t('作品广场') }}</RouterLink>
-        <RouterLink v-if="me" to="/messages" class="profile-messages">{{ t('私信') }}</RouterLink>
-        <RouterLink v-else to="/login" class="profile-messages">{{ t('登录') }}</RouterLink>
-      </header>
-
       <main class="profile-main">
         <p v-if="loading" class="profile-status">{{ t('正在打开主页…') }}</p>
         <div v-else-if="error" class="profile-status" role="alert">
@@ -51,22 +45,33 @@
                   </div>
                 </dl>
 
-                <div class="profile-actions">
-                  <RouterLink v-if="profile.self" to="/account" class="primary-button">{{ t('编辑资料与隐私') }}</RouterLink>
+                <ButtonGroup align="end" class-name="profile-actions" :aria-label="t('主页操作')">
+                  <ActionButton v-if="profile.self" :as="RouterLink" to="/settings" variant="primary">
+                    {{ t('编辑资料与隐私') }}
+                  </ActionButton>
                   <template v-else-if="me">
-                    <button type="button" class="primary-button" :class="{ 'is-following': profile.followingUser }" :disabled="busy" @click="toggleFollow">
+                    <ActionButton
+                      variant="primary"
+                      :active="profile.followingUser"
+                      :disabled="busy"
+                      @click="toggleFollow"
+                    >
                       {{ profile.followingUser ? t('已关注') : t('关注') }}
-                    </button>
-                    <RouterLink v-if="profile.canMessage" class="outline-button" :to="`/messages/${profile.id}`">{{ t('私信') }}</RouterLink>
-                    <button type="button" class="text-button" :disabled="busy" @click="toggleBlock">
+                    </ActionButton>
+                    <ActionButton v-if="profile.canMessage" :as="RouterLink" :to="`/messages/${profile.id}`" variant="outline">
+                      {{ t('私信') }}
+                    </ActionButton>
+                    <ActionButton variant="text" :disabled="busy" @click="toggleBlock">
                       {{ profile.blocked ? t('取消拉黑') : t('拉黑') }}
-                    </button>
+                    </ActionButton>
                   </template>
                   <template v-else>
-                    <RouterLink :to="`/login?next=${encodeURIComponent('/u/' + profile.id)}`" class="primary-button">{{ t('登录后关注') }}</RouterLink>
-                    <button type="button" class="outline-button" @click="shareProfile">{{ t('分享主页') }}</button>
+                    <ActionButton :as="RouterLink" :to="`/login?next=${encodeURIComponent('/u/' + profile.id)}`" variant="primary">
+                      {{ t('登录后关注') }}
+                    </ActionButton>
+                    <ActionButton variant="outline" @click="shareProfile">{{ t('分享主页') }}</ActionButton>
                   </template>
-                </div>
+                </ButtonGroup>
               </div>
             </div>
           </section>
@@ -105,19 +110,27 @@
               </nav>
 
               <div v-if="worksLoading" class="profile-status">{{ t('正在加载作品…') }}</div>
-              <div v-else-if="visible.length" class="plaza-masonry">
-                <PlazaCard
-                  v-for="asset in visible"
-                  :key="asset.id"
-                  :asset="asset"
-                  :favorite="Boolean(asset.favorite)"
-                  @open="openWork"
-                  @favorite="toggleFavorite"
-                  @download="downloadWork"
-                  @share="shareWork"
-                  @tag="searchTag"
-                />
-              </div>
+              <MasonryGrid
+                v-else-if="cards.length"
+                :items="cards"
+                :columns="columns"
+                :gap="gap"
+                :breakpoints="breakpoints"
+                class-name="plaza-masonry"
+              >
+                <template #card="{ item }">
+                  <PlazaCard
+                    :asset="item.asset as Asset"
+                    :favorite="Boolean((item.asset as Asset).favorite)"
+                    :ratio="item.ratio as string"
+                    @open="openWork"
+                    @favorite="toggleFavorite"
+                    @download="downloadWork"
+                    @share="shareWork"
+                    @tag="searchTag"
+                  />
+                </template>
+              </MasonryGrid>
               <div v-else-if="profile.works || profile.favorites" class="profile-empty">
                 <UserRound :size="58" aria-hidden="true" />
                 <h2>{{ tab === 'favorites' ? t('还没有公开的收藏') : t('还没有公开的作品') }}</h2>
@@ -139,8 +152,11 @@
 
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref, watch } from 'vue';
-import { useRoute, useRouter } from 'vue-router';
-import { ArrowLeft, UserRound } from 'lucide-vue-next';
+import { useRoute, useRouter, RouterLink } from 'vue-router';
+import { UserRound } from 'lucide-vue-next';
+import type { MasonryBreakpoint, MasonryItem } from 'familiar-vue/layout';
+import { MasonryGrid } from 'familiar-vue/layout';
+import { ActionButton, ButtonGroup } from 'familiar-vue/forms';
 import AccountAvatar from '../components/AccountAvatar.vue';
 import ShareDialog from '../components/ShareDialog.vue';
 import PlazaCard from '../components/plaza/PlazaCard.vue';
@@ -179,6 +195,31 @@ let querySyncing = false;
 
 const handle = computed(() => String(route.params.handle || ''));
 const visible = computed(() => tab.value === 'favorites' ? favorites.value : works.value);
+
+// The profile wall shares the plaza's column strategy: one source of truth
+// for the JS placement and the CSS grid, so the cards never shift.
+const columns = computed(() => active.value ? 3 : 5);
+const gap = computed(() => active.value ? 12 : 18);
+const breakpoints = computed<MasonryBreakpoint[]>(() => [
+  { max: 1500, columns: active.value ? 3 : 4 },
+  { max: 1023, columns: 3, gap: 14 },
+  { max: 760, columns: 2, gap: 12 },
+  { max: 420, gap: 10 },
+]);
+const cards = computed<MasonryItem[]>(() => visible.value.map(asset => ({
+  id: asset.id,
+  asset,
+  ratio: ratioOf(asset),
+})));
+
+function ratioOf(asset: Asset): string {
+  if (asset.kind === 'image') {
+    if (asset.imageWidth && asset.imageHeight) return `${asset.imageWidth} / ${asset.imageHeight}`;
+    return '4 / 5';
+  }
+  if (asset.kind === 'video') return '16 / 10';
+  return '1 / 1';
+}
 const joined = computed(() => profile.value?.joinedAt ? new Date(profile.value.joinedAt).toLocaleDateString(intlLocale(), { year: 'numeric', month: 'long' }) : '');
 // The cover is the owner's choice: an uploaded picture, or one of the preset
 // tones. Without one the band borrows the avatar's theme, and finally falls

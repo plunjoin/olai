@@ -10,9 +10,9 @@
           @account-click="onAccountClick"
         >
           <template #settings>
-            <button type="button" class="app-rail-btn" :aria-label="t('创作设置')" :data-tip="t('创作设置')" @click="settingsOpen = true">
+            <RouterLink class="app-rail-btn" to="/settings" :aria-label="t('设置')" :data-tip="t('设置')">
               <SettingsIcon :size="20" :stroke-width="1.7" />
-            </button>
+            </RouterLink>
           </template>
         </AppRail>
       </div>
@@ -42,10 +42,10 @@
             <UserRound :size="17" :stroke-width="1.7" />
             <span>{{ account.user ? t('我的账号') : t('登录 / 注册') }}</span>
           </RouterLink>
-          <button type="button" class="sidebar-mobile-action" @click="sidebarOpen = false; settingsOpen = true">
+          <RouterLink to="/settings" @click="sidebarOpen = false">
             <SettingsIcon :size="17" :stroke-width="1.7" />
-            <span>{{ t('创作设置') }}</span>
-          </button>
+            <span>{{ t('设置') }}</span>
+          </RouterLink>
         </nav>
 
         <button type="button" class="sidebar-new-chat" :disabled="chatBusy" :title="chatBusy ? t('请先停止当前回答，再发起新对话') : t('发起新对话')" @click="startNewConversation">
@@ -107,7 +107,6 @@
       </template>
     </main>
 
-    <SettingsDialog v-if="settingsOpen" :initial="settings" :cloud="Boolean(account.user)" @close="settingsOpen = false" @save="savePreferences" />
     <div v-if="toastText" class="toast" role="status">
       <CircleAlert :size="17" /><span>{{ toastText }}</span>
       <button :aria-label="t('关闭通知')" @click="clearToast"><X :size="15" /></button>
@@ -125,7 +124,6 @@ import AppRail from '../components/AppRail.vue';
 import ChatWorkspace from '../components/ChatWorkspace.vue';
 import Library from '../components/Library.vue';
 import VideoWorkflow from '../components/VideoWorkflow.vue';
-import SettingsDialog from '../components/SettingsDialog.vue';
 import DialogHost from '../components/DialogHost.vue';
 import GlobalPlayer from '../components/GlobalPlayer.vue';
 import Companion from '../components/Companion.vue';
@@ -133,10 +131,10 @@ import { profileDisplayName } from '../lib/profile';
 import { t } from '../lib/i18n';
 import { loadStatus } from '../lib/status';
 import { isNavigationActive, primaryNavigation, type NavigationItem } from '../lib/navigation';
-import type { Asset, Conversation, MediaKind, Settings } from '../lib/types';
+import type { Asset, Conversation, MediaKind } from '../lib/types';
 import {
-  account, activeConversation, activeId, changeSettings, chatBusy, conversationKind, conversations, deleteConversation,
-  initStudio, loadError, newConversation, ready, renameConversation, runGuestSync, settings, status, syncFailures, syncing,
+  account, activeConversation, activeId, chatBusy, conversationKind, conversations, deleteConversation,
+  initStudio, loadError, newConversation, ready, renameConversation, runGuestSync, status, syncFailures, syncing,
 } from '../composables/studio';
 import { clearToast, notify, toastText } from '../composables/ui';
 import { confirmAction, promptAction } from '../composables/dialog';
@@ -166,7 +164,6 @@ const sidebarToggleRef = ref<HTMLButtonElement | null>(null);
 const sidebarPanelToggleRef = ref<HTMLButtonElement | null>(null);
 let drawerWasOpen = false;
 let drawerFocusTimer: ReturnType<typeof setTimeout> | undefined;
-const settingsOpen = ref(false);
 const searchOpen = ref(false);
 const search = ref('');
 const historyExpanded = ref(false);
@@ -225,10 +222,6 @@ function onAccountClick(event: MouseEvent) {
   if (!chatBusy.value) return;
   event.preventDefault();
   notify(t('请先等待创作完成或停止当前回答，再切换账号。'));
-}
-function savePreferences(next: Settings) {
-  changeSettings(next, true);
-  settingsOpen.value = false;
 }
 function editMusic(asset: Asset) {
   if (!asset.song || chatBusy.value) { notify(t('请等待当前歌曲生成完成后再编辑。')); return; }
