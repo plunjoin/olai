@@ -57,13 +57,21 @@
                 </div>
               </div>
               <div v-else class="messages">
-                <article v-for="(message, index) in chatMessages" :key="message.id" class="message" :class="message.role">
-                  <div class="message-avatar">
-                    <AccountAvatar v-if="message.role === 'user'" :name="userName" :avatar="userAvatar" :size="34" />
-                    <BrandLogo v-else :size="32" />
-                  </div>
+                <ChatMessage
+                  v-for="(message, index) in chatMessages"
+                  :key="message.id"
+                  :role="message.role"
+                  :name="message.role === 'user' ? t('你') : t('小o')"
+                  :detail="message.role === 'assistant' ? t('灵感伙伴') : ''"
+                  class-name="message"
+                >
+                  <template #avatar>
+                    <div class="message-avatar">
+                      <AccountAvatar v-if="message.role === 'user'" :name="userName" :avatar="userAvatar" :size="34" />
+                      <BrandLogo v-else :size="32" />
+                    </div>
+                  </template>
                   <div class="message-main">
-                    <div class="message-name">{{ message.role === 'user' ? t('你') : t('小o') }}<span>{{ message.role === 'assistant' ? t('灵感伙伴') : '' }}</span></div>
                     <Markdown v-if="message.content" :text="message.content" />
                     <ThinkingOrb v-else-if="chatBusy && index === chatMessages.length - 1" :size="26" :label="t('小o 正在思考与生成回复…')" />
                     <div v-if="message.error" class="message-error" role="alert">{{ t(publicServiceError(message.error)) }}</div>
@@ -75,7 +83,7 @@
                       <button type="button" :disabled="chatBusy" @click="sendMessage('', message.id)"><RefreshCw :size="14" />{{ t('重新生成') }}</button>
                     </div>
                   </div>
-                </article>
+                </ChatMessage>
               </div>
             </template>
           </div>
@@ -198,6 +206,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { ArrowUp, Check, Copy, Download, FileText, Image as ImageIcon, LoaderCircle, Music2, PanelRightClose, Plus, RefreshCw, SlidersHorizontal, Sparkles, Square, SquarePen, Video, WandSparkles, X } from 'lucide-vue-next';
+import { ChatMessage } from 'familiar-vue/layout';
 import AccountAvatar from './AccountAvatar.vue';
 import BrandLogo from './BrandLogo.vue';
 import Companion from './Companion.vue';

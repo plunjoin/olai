@@ -31,12 +31,12 @@
         <p v-if="error" class="report-error" role="alert">{{ error }}</p>
       </div>
 
-      <div class="modal-footer">
+      <DialogFooter class-name="modal-footer">
         <button type="button" class="secondary-button" @click="emit('close')">{{ t('取消') }}</button>
         <button type="submit" class="primary-button" :disabled="busy || !reason">
           {{ busy ? t('正在提交…') : t('提交举报') }}
         </button>
-      </div>
+      </DialogFooter>
     </form>
   </AppDialog>
 </template>
@@ -44,6 +44,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
 import { Check, Flag, X } from 'lucide-vue-next';
+import { DialogFooter } from 'familiar-vue/layout';
 import AppDialog from './AppDialog.vue';
 import { reportGalleryWork } from '../lib/gallery';
 import { galleryTitle } from '../lib/galleryDetail';

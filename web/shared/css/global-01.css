@@ -669,6 +669,29 @@ nav[aria-label="工作室导航"] {
   transform: translateY(-1px);
 }
 
+/* The outlined twin of the primary button. It carries the same flex row as
+   the primary one, so an icon beside its label sits on the label's centre
+   line instead of dropping onto the text baseline. */
+.outline-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  padding: 0.65rem 1.25rem;
+  background: var(--bg-surface, #fff);
+  color: var(--text-primary);
+  border: 1px solid var(--border-medium);
+  border-radius: var(--radius-sm);
+  font-weight: 600;
+  font-size: 0.9rem;
+  text-decoration: none;
+  transition: all var(--transition);
+}
+.outline-button:hover:not(:disabled) {
+  border-color: var(--border-highlight);
+  background: var(--bg-hover);
+}
+
 .secondary-button {
   display: inline-flex;
   align-items: center;
@@ -1482,11 +1505,15 @@ nav[aria-label="工作室导航"] {
   gap: 1.5rem;
 }
 
-.message {
+.messages .message {
   display: flex;
   gap: 1rem;
 }
-.message-avatar {
+.message.fv-chat-message {
+  display: flex;
+  gap: 1rem;
+}
+.message .message-avatar {
   width: 34px;
   height: 34px;
   border-radius: 50%;
@@ -1495,30 +1522,32 @@ nav[aria-label="工作室导航"] {
   align-items: center;
   justify-content: center;
 }
-.message.user .message-avatar {
+.message.fv-chat-message--user .message-avatar {
   background: var(--bg-subtle);
   color: var(--text-secondary);
 }
-.message.assistant .message-avatar {
+.message.fv-chat-message--assistant .message-avatar {
   background: var(--accent-lime-subtle);
   color: var(--accent-lime);
   border: 1px solid var(--accent-lime-border);
 }
 
-.message-main {
+.message .message-main {
   flex: 1;
   min-width: 0;
 }
-.message-name {
+.message .fv-chat-message-name {
   font-size: 0.82rem;
   font-weight: 600;
   color: var(--text-primary);
   margin-bottom: 0.4rem;
-  display: flex;
-  align-items: baseline;
-  gap: 0.5rem;
 }
-.message-name span {
+.message .fv-chat-message-name strong {
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+.message .fv-chat-message-name span {
   font-size: 0.72rem;
   font-family: var(--font-mono);
   color: var(--text-dim);

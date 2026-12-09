@@ -57,11 +57,11 @@
           </div>
         </div>
 
-        <div class="modal-footer">
+        <DialogFooter class-name="modal-footer">
           <button type="button" class="secondary-button" :disabled="busy" @click="clear">{{ t('移除封面') }}</button>
           <button type="button" class="secondary-button" :disabled="busy" @click="close">{{ t('取消') }}</button>
           <button type="submit" class="primary-button" :disabled="busy || !changed">{{ busy ? t('保存中…') : t('保存封面') }}</button>
-        </div>
+        </DialogFooter>
       </form>
     </div>
   </AppDialog>
@@ -70,6 +70,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
 import { LoaderCircle, Upload, X } from 'lucide-vue-next';
+import { DialogFooter } from 'familiar-vue/layout';
 import AppDialog from './AppDialog.vue';
 import { t } from '../lib/i18n';
 import { uploadMedia } from '../lib/mediaStorage';

@@ -92,12 +92,12 @@
       </template>
       <p v-else :title="asset.prompt">{{ asset.prompt }}</p>
 
-      <div v-if="asset.tags?.length || (editableTags && asset.status === 'completed')" class="asset-tags" :aria-label="t('作品标签')">
+      <PillGroup v-if="asset.tags?.length || (editableTags && asset.status === 'completed')" align="center" class-name="asset-tags" :label="t('作品标签')">
         <span v-for="tag in asset.tags" :key="tag" class="asset-tag">#{{ tag }}</span>
         <button v-if="editableTags && asset.status === 'completed'" type="button" class="asset-tag is-action" @click="emit('tags', asset)">
           {{ asset.tags?.length ? t('编辑标签') : t('添加标签') }}
         </button>
-      </div>
+      </PillGroup>
 
       <div v-if="publishable && asset.status === 'completed' && privateWork" class="asset-visibility">
         <span class="asset-visibility-state"><Lock :size="12" />{{ t('仅自己可见') }}</span>
@@ -130,6 +130,7 @@
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { CircleAlert, Disc3, Download, FileText, Globe, Image as ImageIcon, LoaderCircle, Lock, Music2, Pause, Pencil, PenLine, Play, RefreshCw, Tag, Trash2, Video, WandSparkles } from 'lucide-vue-next';
 import { ImageStudio } from 'familiar-vue/image';
+import { PillGroup } from 'familiar-vue/layout';
 import ThinkingOrb from './ThinkingOrb.vue';
 import type { Asset } from '../lib/types';
 import { publicServiceError } from '../lib/api';

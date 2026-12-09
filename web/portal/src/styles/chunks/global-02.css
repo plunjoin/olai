@@ -1,5 +1,5 @@
 
-.asset-tags { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 7px; }
+.asset-tags { gap: 5px; margin-top: 7px; }
 .asset-tag {
   max-width: 100%;
   padding: 2px 8px;

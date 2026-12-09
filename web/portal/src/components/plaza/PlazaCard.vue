@@ -79,7 +79,7 @@
       </div>
     </footer>
 
-    <div v-if="asset.tags?.length" class="plaza-card-tags" :aria-label="t('作品标签')">
+    <PillGroup v-if="asset.tags?.length" align="center" class-name="plaza-card-tags" :label="t('作品标签')">
       <button
         v-for="tag in asset.tags.slice(0, 3)"
         :key="tag"
@@ -89,19 +89,20 @@
         @click.stop="emit('tag', tag)"
       >#{{ tag }}</button>
       <span v-if="asset.tags.length > 3" class="plaza-card-tag-more">+{{ asset.tags.length - 3 }}</span>
-    </div>
+    </PillGroup>
   </article>
 </template>
 
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
 import { Bookmark, Download, Ellipsis, Flag, Image as ImageIcon, Music2, Share2, Video } from 'lucide-vue-next';
+import { PillGroup } from 'familiar-vue/layout';
 import AccountAvatar from '../AccountAvatar.vue';
 import { galleryKindLabel, galleryTitle } from '../../lib/galleryDetail';
 import { t } from '../../lib/i18n';
 import type { Asset } from '../../lib/types';
 
-const props = withDefaults(defineProps<{ asset: Asset; favorite?: boolean }>(), { favorite: false });
+const props = withDefaults(defineProps<{ asset: Asset; favorite?: boolean; ratio?: string }>(), { favorite: false });
 const emit = defineEmits<{
   open: [asset: Asset, event: MouseEvent];
   favorite: [asset: Asset];
@@ -125,6 +126,7 @@ const imageSrc = computed(() => {
   return asset.coverThumbnail || asset.coverUrl || (asset.kind === 'music' ? '' : asset.thumbnail || '');
 });
 const ratio = computed(() => {
+  if (props.ratio) return props.ratio;
   const asset = props.asset;
   if (asset.kind === 'image') {
     if (asset.imageWidth && asset.imageHeight) return `${asset.imageWidth} / ${asset.imageHeight}`;

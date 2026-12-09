@@ -38,12 +38,12 @@
         </label>
       </div>
 
-      <div class="modal-footer">
+      <DialogFooter class-name="modal-footer">
         <button type="button" class="secondary-button" :disabled="saving" @click="close">{{ t('取消') }}</button>
         <button type="button" class="primary-button" :disabled="saving || !changed" @click="save">
           {{ saving ? t('保存中…') : t('保存修改') }}
         </button>
-      </div>
+      </DialogFooter>
     </div>
   </AppDialog>
 </template>
@@ -51,6 +51,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
 import { X } from 'lucide-vue-next';
+import { DialogFooter } from 'familiar-vue/layout';
 import AppDialog from './AppDialog.vue';
 import { notify } from '../composables/ui';
 import { galleryTitle } from '../lib/galleryDetail';
