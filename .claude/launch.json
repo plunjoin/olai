@@ -5,6 +5,7 @@
     { "name": "olai-dev-serve", "runtimeExecutable": "cmd", "runtimeArgs": ["/c", "set PORT=4400&&set HOST=0.0.0.0&&set DATABASE_URL=data/dev-browser.db&&set SITE_ORIGIN=http://localhost:4400&&cd /d F:\\project\\john\\john-ai-studio&&go run -tags dev ."],
       "autoPort": false, "port": 4400 },
     { "name": "olai-go", "runtimeExecutable": "go", "runtimeArgs": ["run", "."], "port": 4321 },
+    { "name": "olai-ui-check", "runtimeExecutable": "cmd", "runtimeArgs": ["/c", "set PORT=4412&&set HOST=127.0.0.1&&set DATABASE_URL=data/ui-check.db&&cd /d F:\\project\\john\\john-ai-studio&&go run ."], "autoPort": false, "port": 4412 },
     { "name": "olai-go-workflow", "runtimeExecutable": "C:/Program Files/Git/bin/bash.exe", "runtimeArgs": ["-lc", "export PATH=\"/c/Users/Administrator/scoop/shims:$PATH\"; AI_SHORT_FILM=true go run ."], "port": 4321 }
   ]
 }
