@@ -11,9 +11,17 @@ export interface PrivacySettings {
   showJoined: boolean;
   showFollows: boolean;
   allowMessages: boolean;
+  /** Who may start a private conversation: everyone, followers, following, mutual or none. */
+  messagePermission: MessagePermission;
+  notifyReply: boolean;
+  notifyMention: boolean;
+  notifyLike: boolean;
+  notifySystem: boolean;
   /** 主页头像上方的封面：预设色 id 或 upload:<uuid>。 */
   banner: string;
 }
+
+export type MessagePermission = 'everyone' | 'followers' | 'following' | 'mutual' | 'none';
 
 export interface PublicProfile {
   id: string;
@@ -55,7 +63,30 @@ export interface InboxItem {
   unread: number;
 }
 
-export interface DirectMessage { id: string; body: string; mine: boolean; createdAt: number }
+export interface DirectMessage {
+  id: string;
+  body: string;
+  mine: boolean;
+  createdAt: number;
+  images?: { url: string }[];
+  /** Short quote of the message this one answers. */
+  replyTo?: string;
+  /** Id of the message that quote was taken from. */
+  replyToId?: string;
+}
+
+export type NoticeKind = 'reply' | 'mention' | 'like' | 'system';
+
+export interface NoticeItem {
+  id: string;
+  kind: NoticeKind;
+  createdAt: number;
+  read: boolean;
+  title: string;
+  excerpt: string;
+  workId?: string;
+  actor?: { id: string; name: string; avatar: string };
+}
 
 async function peopleRequest(path: string, init: RequestInit = {}) {
   const response = await fetch(path, {
@@ -113,8 +144,25 @@ export function getConversation(handle: string): Promise<{ id: string; messages:
   return peopleRequest(`/api/users/${encodeURIComponent(handle)}/messages`);
 }
 
-export function sendMessage(handle: string, body: string): Promise<{ id: string; messages: DirectMessage[] }> {
-  return peopleRequest(`/api/users/${encodeURIComponent(handle)}/messages`, json('POST', { body }));
+export function sendMessage(handle: string, body: string, images?: { url: string }[], replyTo?: string, replyToId?: string): Promise<{ id: string; messages: DirectMessage[] }> {
+  const payload: { body: string; images?: { url: string }[]; replyTo?: string; replyToId?: string } = { body };
+  if (images && images.length) payload.images = images;
+  if (replyTo) payload.replyTo = replyTo;
+  if (replyToId) payload.replyToId = replyToId;
+  return peopleRequest(`/api/users/${encodeURIComponent(handle)}/messages`, json('POST', payload));
+}
+
+const noticeKinds: NoticeKind[] = ['reply', 'mention', 'like', 'system'];
+
+export async function getNotifications(kind?: NoticeKind): Promise<{ notifications: NoticeItem[]; unread: Record<NoticeKind, number> }> {
+  const path = kind ? `/api/notifications?kind=${encodeURIComponent(kind)}` : '/api/notifications';
+  const data = await peopleRequest(path);
+  const unread = { reply: 0, mention: 0, like: 0, system: 0 };
+  for (const key of noticeKinds) {
+    const value = Number(data?.unread?.[key]);
+    if (Number.isFinite(value)) unread[key] = value;
+  }
+  return { notifications: Array.isArray(data?.notifications) ? data.notifications : [], unread };
 }
 
 /** One account the signed-in viewer may share a work with. */

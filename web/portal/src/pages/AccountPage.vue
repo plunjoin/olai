@@ -7,12 +7,6 @@
     <DialogHost />
     <PlazaRail :user="user" :short-film="shortFilm" />
     <div class="plaza-main">
-      <header class="profile-bar">
-        <RouterLink to="/" class="profile-back"><ArrowLeft :size="16" />{{ t('作品广场') }}</RouterLink>
-        <RouterLink v-if="user" to="/messages" class="profile-messages">{{ t('私信') }}</RouterLink>
-        <RouterLink v-else to="/login" class="profile-messages">{{ t('登录') }}</RouterLink>
-      </header>
-
       <main class="profile-main">
         <p v-if="loading" class="profile-status">{{ t('正在打开账号中心…') }}</p>
 
@@ -57,16 +51,19 @@
                   </div>
                 </dl>
 
-                <ButtonGroup class-name="profile-actions" :aria-label="t('账号操作')">
-                  <button type="button" class="primary-button" :disabled="busy" @click="profileNote = ''; editing = true">
-                    <Pencil :size="15" />{{ t('编辑资料') }}
-                  </button>
-                  <button type="button" class="outline-button" @click="editingBanner = true">
-                    <ImageUp :size="15" />{{ t('编辑封面') }}
-                  </button>
-                  <button type="button" class="text-button" :disabled="busy" @click="logout">
-                    <LogOut :size="15" />{{ busy ? t('请稍候…') : t('退出登录') }}
-                  </button>
+                <ButtonGroup align="start" class-name="profile-actions" :aria-label="t('账号操作')">
+                  <ActionButton variant="primary" :disabled="busy" @click="profileNote = ''; editing = true">
+                    <template #icon><Pencil :size="15" /></template>
+                    {{ t('编辑资料') }}
+                  </ActionButton>
+                  <ActionButton variant="outline" @click="editingBanner = true">
+                    <template #icon><ImageUp :size="15" /></template>
+                    {{ t('编辑封面') }}
+                  </ActionButton>
+                  <ActionButton variant="text" :disabled="busy" @click="logout">
+                    <template #icon><LogOut :size="15" /></template>
+                    {{ busy ? t('请稍候…') : t('退出登录') }}
+                  </ActionButton>
                 </ButtonGroup>
               </div>
             </div>
@@ -118,38 +115,17 @@
                 </section>
 
                 <section class="account-card">
-                  <div class="account-card-head"><h2>{{ t('个人主页与隐私') }}</h2><span>{{ t('游客也可访问你的主页') }}</span></div>
-                  <p class="account-note">{{ t('主页地址、简介和下面的开关决定别人能看到什么。关闭后对应内容不再出现，也不会提示已隐藏。') }}</p>
-                  <label class="account-privacy-field">{{ t('主页地址') }}<input v-model="privacy.handle" maxlength="20" :aria-label="t('主页地址')" placeholder="river" /></label>
-                  <label class="account-privacy-field">{{ t('简介') }}<textarea v-model="privacy.bio" maxlength="160" :aria-label="t('简介')" /></label>
-                  <label class="account-privacy-field">{{ t('个人网址') }}<input v-model="privacy.website" maxlength="200" :aria-label="t('个人网址')" placeholder="https://" /></label>
-                  <CheckboxGroup
-                    v-model="privacyVisibility"
-                    class-name="account-privacy-switches"
-                    :aria-label="t('个人主页可见性')"
-                    :options="privacyOptions"
-                  />
-                  <div class="account-sync-actions">
-                    <button type="button" class="secondary-button" :disabled="privacyBusy" @click="savePrivacy">{{ privacyBusy ? t('保存中…') : t('保存隐私设置') }}</button>
-                    <RouterLink v-if="privacy.handle" class="secondary-button" :to="`/u/${privacy.handle}`">{{ t('查看我的主页') }}</RouterLink>
-                  </div>
-                  <p v-if="privacyNote" class="account-status" role="status">{{ privacyNote }}</p>
-                </section>
-
-                <section class="account-card">
                   <div class="account-card-head"><h2>{{ t('快捷入口') }}</h2></div>
                   <div class="account-links">
+                    <RouterLink class="account-link" to="/settings"><SettingsIcon :size="16" />{{ t('设置') }}</RouterLink>
                     <RouterLink class="account-link" to="/library"><LayoutGrid :size="16" />{{ t('我的库') }}</RouterLink>
-                    <RouterLink class="account-link" to="/messages"><Images :size="16" />{{ t('私信') }}</RouterLink>
+                    <RouterLink class="account-link" to="/messages"><Mail :size="16" />{{ t('消息中心') }}</RouterLink>
                     <RouterLink class="account-link" to="/gallery"><Images :size="16" />{{ t('作品广场') }}</RouterLink>
                     <RouterLink class="account-link" to="/"><Sparkles :size="16" />{{ t('继续创作') }}</RouterLink>
                   </div>
                 </section>
               </div>
             </div>
-
-            <MemoryPanel :cloud="Boolean(user)" variant="account" />
-            <RolePanel :cloud="Boolean(user)" variant="account" />
           </div>
         </template>
       </main>
@@ -158,7 +134,7 @@
     <ProfileDialog v-if="editing && user" :user="user" :can-upload="account?.mediaStorage === 'oss'" :save="saveProfile" @close="editing = false" />
     <BannerEditor
       v-if="editingBanner && user"
-      :value="privacy.banner"
+      :value="banner"
       :can-upload="account?.mediaStorage === 'oss'"
       :user-id="user.id"
       :save="saveBanner"
@@ -169,42 +145,22 @@
 
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue';
-import { ButtonGroup, CheckboxGroup } from 'familiar-vue/forms';
-import { ArrowLeft, Check, CircleAlert, CircleCheck, Copy, Images, ImageUp, LayoutGrid, LogOut, Pencil, RefreshCw, Sparkles, X } from 'lucide-vue-next';
+import { ActionButton, ButtonGroup } from 'familiar-vue/forms';
+import { Check, CircleAlert, CircleCheck, Copy, Images, ImageUp, LayoutGrid, LogOut, Mail, Pencil, RefreshCw, Settings as SettingsIcon, Sparkles, X } from 'lucide-vue-next';
 import AccountAvatar from '../components/AccountAvatar.vue';
 import BannerEditor from '../components/BannerEditor.vue';
 import DialogHost from '../components/DialogHost.vue';
-import MemoryPanel from '../components/MemoryPanel.vue';
 import ProfileDialog from '../components/ProfileDialog.vue';
-import RolePanel from '../components/RolePanel.vue';
 import PlazaRail from '../components/plaza/PlazaRail.vue';
 import { accountRequest, type AccountState } from '../lib/account';
 import { flushStorage, initializeStorage, syncGuestRecords } from '../lib/storage';
 import { avatarTheme, bannerTheme, profileDisplayName, uploadedBannerURL } from '../lib/profile';
 import { t } from '../lib/i18n';
-import { getMyProfile, saveMyProfile, type PrivacySettings } from '../lib/people';
+import { getMyProfile, saveMyProfile } from '../lib/people';
 import { clearToast, toastText } from '../composables/ui';
 
 const account = ref<AccountState | null>(null);
-const privacy = ref<PrivacySettings>({ handle: '', bio: '', website: '', showWorks: true, showFavorites: false, showBio: true, showJoined: true, showFollows: true, allowMessages: true, banner: '' });
-const privacyOptions = computed(() => [
-  { value: 'showWorks', label: t('公开作品') },
-  { value: 'showFavorites', label: t('公开收藏') },
-  { value: 'showBio', label: t('公开简介与网址') },
-  { value: 'showJoined', label: t('公开加入时间') },
-  { value: 'showFollows', label: t('公开关注数') },
-  { value: 'allowMessages', label: t('允许私信') },
-]);
-const privacyVisibility = computed({
-  get: () => privacyOptions.value.filter(option => privacy.value[option.value as keyof PrivacySettings]).map(option => option.value),
-  set: values => {
-    for (const option of privacyOptions.value) {
-      privacy.value[option.value as keyof PrivacySettings] = values.includes(option.value) as never;
-    }
-  },
-});
-const privacyBusy = ref(false);
-const privacyNote = ref('');
+const banner = ref('');
 const error = ref('');
 const busy = ref(false);
 const syncing = ref(false);
@@ -222,9 +178,9 @@ const chatLimit = computed(() => account.value?.chatLimit ?? 100);
 const shortFilm = computed(() => Boolean(account.value?.shortFilm));
 // 封面与个人主页同一套规则：上传的图片、预设色，都没有时用头像的配色兜底。
 const bannerStyle = computed(() => {
-  const uploaded = uploadedBannerURL(privacy.value.banner);
+  const uploaded = uploadedBannerURL(banner.value);
   if (uploaded) return { backgroundImage: `url("${uploaded}")` };
-  const theme = bannerTheme(privacy.value.banner);
+  const theme = bannerTheme(banner.value);
   if (theme) return { backgroundImage: theme.background };
   const avatar = avatarTheme(user.value?.avatar);
   if (avatar) return { backgroundImage: avatar.background };
@@ -238,7 +194,7 @@ async function load() {
     account.value = await initializeStorage();
     if (account.value.user) {
       void sync(account.value.user.id);
-      privacy.value = (await getMyProfile()).profile;
+      banner.value = (await getMyProfile()).profile.banner || '';
     }
   } catch (failure) {
     error.value = failure instanceof Error ? failure.message : t('账号服务暂不可用。');
@@ -259,24 +215,12 @@ async function sync(userId: string) {
     syncing.value = false;
   }
 }
-async function savePrivacy() {
-  privacyBusy.value = true;
-  privacyNote.value = '';
-  try {
-    privacy.value = (await saveMyProfile(privacy.value)).profile;
-    privacyNote.value = t('隐私设置已保存。');
-  } catch (failure) {
-    privacyNote.value = failure instanceof Error ? failure.message : t('隐私设置暂不可用，请稍后重试。');
-  } finally {
-    privacyBusy.value = false;
-  }
-}
 /** 只提交封面一项，其余隐私开关保持不变。 */
-async function saveBanner(banner: string) {
-  const saved = (await saveMyProfile({ banner })).profile;
-  privacy.value = { ...privacy.value, banner: saved.banner ?? '' };
+async function saveBanner(next: string) {
+  const saved = (await saveMyProfile({ banner: next })).profile;
+  banner.value = saved.banner ?? '';
   editingBanner.value = false;
-  privacyNote.value = t('封面已保存。');
+  profileNote.value = t('封面已保存。');
 }
 async function copyInvite() {
   if (!account.value?.inviteCode) return;
