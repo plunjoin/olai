@@ -112,7 +112,6 @@
       <button :aria-label="t('关闭通知')" @click="clearToast"><X :size="15" /></button>
     </div>
     <DialogHost />
-    <GlobalPlayer />
   </div>
 </template>
 
@@ -125,7 +124,6 @@ import ChatWorkspace from '../components/ChatWorkspace.vue';
 import Library from '../components/Library.vue';
 import VideoWorkflow from '../components/VideoWorkflow.vue';
 import DialogHost from '../components/DialogHost.vue';
-import GlobalPlayer from '../components/GlobalPlayer.vue';
 import Companion from '../components/Companion.vue';
 import { profileDisplayName } from '../lib/profile';
 import { t } from '../lib/i18n';

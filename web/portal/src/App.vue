@@ -1,5 +1,6 @@
 <template>
   <RouterView />
+  <GlobalPlayer />
   <AppTooltip />
 </template>
 
@@ -8,6 +9,7 @@ import { watchEffect } from 'vue';
 import { useRoute } from 'vue-router';
 import { getLocale } from './lib/i18n';
 import AppTooltip from './components/AppTooltip.vue';
+import GlobalPlayer from './components/GlobalPlayer.vue';
 
 const route = useRoute();
 const bodyClass = (name: string) => {

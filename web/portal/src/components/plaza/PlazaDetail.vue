@@ -36,15 +36,67 @@
         </template>
 
         <template v-else-if="asset.kind === 'video'">
-          <video
+          <div
             v-if="asset.url"
-            class="plaza-detail-video"
-            :src="asset.url"
-            :poster="asset.coverUrl || ''"
-            controls
-            playsinline
-            preload="metadata"
-          />
+            ref="videoHostRef"
+            class="plaza-detail-video-stage"
+            :class="{ 'is-active': videoActive }"
+          >
+            <img
+              v-if="!videoActive && (asset.coverUrl || thumbSrc)"
+              class="plaza-detail-video-cover"
+              :src="asset.coverUrl || thumbSrc"
+              alt=""
+              draggable="false"
+            />
+            <button
+              v-if="!videoActive"
+              type="button"
+              class="plaza-detail-video-play"
+              :aria-label="t('播放视频')"
+              @click="playVideo"
+            >
+              <Play :size="24" class="play-icon-offset" />
+              <span>{{ t('播放') }}</span>
+            </button>
+            <button
+              v-else
+              type="button"
+              class="plaza-detail-video-tap"
+              :aria-label="playing ? t('暂停') : t('播放')"
+              @click="toggle"
+            />
+            <div v-if="videoActive && !playing" class="plaza-detail-video-center" aria-hidden="true">
+              <Play :size="26" class="play-icon-offset" />
+            </div>
+            <div v-if="videoActive" class="plaza-detail-video-controls" @click.stop>
+              <div class="plaza-detail-video-progress">
+                <input
+                  type="range"
+                  min="0"
+                  :max="duration || 100"
+                  step="0.1"
+                  :value="Math.min(currentTime, duration || 100)"
+                  :aria-label="t('播放进度')"
+                  :style="{ background: `linear-gradient(to right, #fff ${videoProgress}%, rgba(255,255,255,0.28) ${videoProgress}%)` }"
+                  @input="seek(Number(($event.target as HTMLInputElement).value))"
+                />
+              </div>
+              <div class="plaza-detail-video-controls-row">
+                <button type="button" :aria-label="playing ? t('暂停') : t('播放')" @click="toggle">
+                  <Pause v-if="playing" :size="15" /><Play v-else :size="15" class="play-icon-offset" />
+                </button>
+                <span class="plaza-detail-video-time">{{ formatClock(currentTime) }} / {{ formatClock(duration) }}</span>
+                <span class="plaza-detail-video-controls-spacer" />
+                <button type="button" :aria-label="isMuted ? t('取消静音') : t('静音')" @click="toggleMute">
+                  <VolumeX v-if="isMuted" :size="15" /><Volume2 v-else :size="15" />
+                </button>
+                <button type="button" :aria-label="t('大屏观看')" @click="openTheater">
+                  <Maximize2 :size="15" />
+                </button>
+              </div>
+            </div>
+          </div>
           <div v-else class="plaza-detail-missing">
             <Video :size="30" />
             <strong>{{ t('视频暂不可用') }}</strong>
@@ -252,8 +304,29 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import {
-  ArrowLeft, Bookmark, Check, Copy, Download, Ellipsis, Eye, Flag, Heart, Image as ImageIcon, LoaderCircle,
-  Maximize2, MessageCircle, Music2, Pause, PenLine, Play, Send, Share2, Video, X,
+  ArrowLeft,
+  Bookmark,
+  Check,
+  Copy,
+  Download,
+  Ellipsis,
+  Eye,
+  Flag,
+  Heart,
+  Image as ImageIcon,
+  LoaderCircle,
+  Maximize2,
+  MessageCircle,
+  Music2,
+  Pause,
+  PenLine,
+  Play,
+  Send,
+  Share2,
+  Video,
+  X,
+  Volume2,
+  VolumeX,
 } from 'lucide-vue-next';
 import AccountAvatar from '../AccountAvatar.vue';
 import {
@@ -265,7 +338,10 @@ import { containedMediaRect, flyPlazaMedia, mediaRatio, type PlazaMotionSource }
 import type { Account } from '../../lib/account';
 import type { Asset, GalleryComment } from '../../lib/types';
 import { notify } from '../../composables/ui';
-import { activeMedia, isPlaying, play, toggle } from '../../composables/player';
+import {
+  activeMedia, currentTime, duration, isMuted, isPlaying, play, seek,
+  setVideoExpanded, setVideoInlineHost, toggle, toggleMute, videoInlineHost,
+} from '../../composables/player';
 
 const props = withDefaults(defineProps<{
   asset: Asset;
@@ -343,6 +419,48 @@ const ratio = computed(() => {
 const promptLong = computed(() => (props.asset.prompt || '').length > 260);
 const parameters = computed(() => galleryParameters(props.asset));
 const playing = computed(() => activeMedia.value?.id === props.asset.id && isPlaying.value);
+const videoHostRef = ref<HTMLElement | null>(null);
+const videoActive = computed(() => activeMedia.value?.id === props.asset.id && activeMedia.value?.kind === 'video');
+const videoProgress = computed(() => {
+  if (!duration.value) return 0;
+  return Math.min(100, Math.max(0, (currentTime.value / duration.value) * 100));
+});
+
+function formatClock(seconds: number) {
+  if (!Number.isFinite(seconds) || seconds < 0) return '0:00';
+  const total = Math.floor(seconds);
+  const mins = Math.floor(total / 60);
+  const secs = String(total % 60).padStart(2, '0');
+  return `${mins}:${secs}`;
+}
+
+function syncVideoHost() {
+  if (props.asset.kind !== 'video' || !props.asset.url || !videoHostRef.value) {
+    if (videoInlineHost.value?.mediaId === props.asset.id) setVideoInlineHost(null);
+    return;
+  }
+  setVideoInlineHost({ mediaId: props.asset.id, host: videoHostRef.value });
+}
+
+function playVideo() {
+  const asset = props.asset;
+  if (!asset.url) return;
+  if (activeMedia.value?.id === asset.id) { toggle(); return; }
+  play({
+    id: asset.id,
+    kind: 'video',
+    src: asset.url,
+    title: title.value,
+    prompt: asset.prompt,
+    coverUrl: asset.coverUrl,
+  });
+}
+
+function openTheater() {
+  if (!videoActive.value) playVideo();
+  setVideoExpanded(true);
+}
+
 const canComment = computed(() => !commentBusy.value && commentDraft.value.trim().length > 0 && commentDraft.value.trim().length <= 500);
 
 function compactCount(value: number | undefined): string {
@@ -522,7 +640,7 @@ function onKeydown(event: KeyboardEvent) {
 }
 function onDocumentClick() { closeMore(); }
 
-watch(() => props.asset.id, () => {
+watch(() => props.asset.id, async () => {
   imageLoaded.value = false;
   imageFailed.value = false;
   promptExpanded.value = false;
@@ -533,8 +651,12 @@ watch(() => props.asset.id, () => {
   commentTotal.value = 0;
   commentsNext.value = null;
   commentDraft.value = '';
+  if (videoInlineHost.value?.mediaId) setVideoInlineHost(null);
   void loadComments(0);
+  await nextTick();
+  syncVideoHost();
 });
+watch(videoHostRef, () => { syncVideoHost(); });
 watch(moreOpen, open => {
   if (open) window.setTimeout(() => document.addEventListener('click', onDocumentClick), 0);
   else document.removeEventListener('click', onDocumentClick);
@@ -544,6 +666,7 @@ onMounted(async () => {
   window.addEventListener('keydown', onKeydown);
   void loadComments(0);
   await nextTick();
+  syncVideoHost();
   // Move keyboard focus into the floating panel; preventScroll keeps the feed
   // exactly where the reader left it.
   articleRef.value?.focus({ preventScroll: true });
@@ -563,5 +686,10 @@ onBeforeUnmount(() => {
   window.clearTimeout(copyTimer);
   document.removeEventListener('click', onDocumentClick);
   window.removeEventListener('keydown', onKeydown);
+  if (videoInlineHost.value?.mediaId === props.asset.id) setVideoInlineHost(null);
+  if (activeMedia.value?.id === props.asset.id && activeMedia.value?.kind === 'video') {
+    // Keep audio playing across detail closes; only release this detail's video session.
+    setVideoExpanded(false);
+  }
 });
 </script>

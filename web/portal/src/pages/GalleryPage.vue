@@ -75,7 +75,6 @@
       </main>
     </div>
 
-    <GlobalPlayer />
     <ShareDialog v-if="shareTarget" :asset="shareTarget" :signed-in="Boolean(user)" @close="shareTarget = null" />
     <GalleryReportDialog v-if="reportTarget" :asset="reportTarget" @close="reportTarget = null" />
     <WorkEditorDialog v-if="editTarget" :asset="editTarget" :save="saveWorkInfo" @close="editTarget = null" @saved="applySavedWork" />
@@ -95,7 +94,6 @@ import PlazaToolbar from '../components/plaza/PlazaToolbar.vue';
 import PlazaFeed from '../components/plaza/PlazaFeed.vue';
 import PlazaDetail from '../components/plaza/PlazaDetail.vue';
 import GalleryReportDialog from '../components/GalleryReportDialog.vue';
-import GlobalPlayer from '../components/GlobalPlayer.vue';
 import ShareDialog from '../components/ShareDialog.vue';
 import WorkEditorDialog from '../components/WorkEditorDialog.vue';
 import { accountRequest, type Account } from '../lib/account';
