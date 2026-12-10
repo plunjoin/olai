@@ -6,6 +6,7 @@ import type { MasonryBreakpoint, MasonryItem } from 'familiar-vue/layout';
 import PlazaCard from './PlazaCard.vue';
 import { t } from '../../lib/i18n';
 import type { Asset } from '../../lib/types';
+import { coverAspectRatio } from '../../lib/galleryDetail';
 
 type Filter = 'all' | 'image' | 'video' | 'music' | 'favorites';
 
@@ -50,12 +51,7 @@ const breakpoints = computed<MasonryBreakpoint[]>(() => [
 ]);
 
 function ratioOf(asset: Asset): string {
-  if (asset.kind === 'image') {
-    if (asset.imageWidth && asset.imageHeight) return `${asset.imageWidth} / ${asset.imageHeight}`;
-    return '4 / 5';
-  }
-  if (asset.kind === 'video') return '16 / 10';
-  return '1 / 1';
+  return coverAspectRatio(asset);
 }
 
 const visibleItems = computed(() => props.visible);

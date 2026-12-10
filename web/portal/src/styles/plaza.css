@@ -631,6 +631,102 @@ a.plaza-card-author:hover .plaza-card-author-name { color: var(--plaza-ink); }
   background: #121212;
   box-shadow: 0 24px 60px -38px rgba(0, 0, 0, 0.75);
 }
+.plaza-detail-video-stage {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  border-radius: 12px;
+  background: #121212;
+}
+.plaza-detail-video-stage video {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  background: #121212;
+  z-index: 0;
+}
+.plaza-detail-video-cover {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  z-index: 0;
+}
+.plaza-detail-video-play {
+  position: relative;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 48px;
+  padding: 0 22px;
+  border-radius: 999px;
+  background: #fff;
+  color: #1c2444;
+  font-size: 0.84rem;
+  font-weight: 700;
+  box-shadow: 0 14px 34px rgba(0, 0, 0, 0.28);
+}
+.plaza-detail-video-tap {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+}
+.plaza-detail-video-center {
+  position: absolute;
+  z-index: 2;
+  width: 64px;
+  height: 64px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: rgba(10, 14, 30, 0.55);
+  backdrop-filter: blur(8px);
+  color: #fff;
+  pointer-events: none;
+}
+.plaza-detail-video-controls {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 30px 16px 14px;
+  background: linear-gradient(to top, rgba(8, 6, 16, 0.88), rgba(8, 6, 16, 0));
+  color: #fff;
+}
+.plaza-detail-video-progress { height: 4px; }
+.plaza-detail-video-progress input {
+  width: 100%;
+  accent-color: #fff;
+}
+.plaza-detail-video-controls-row { display: flex; align-items: center; gap: 8px; }
+.plaza-detail-video-controls-row button {
+  width: 32px;
+  height: 32px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  color: #fff;
+  background: rgba(255, 255, 255, 0.14);
+}
+.plaza-detail-video-controls-row button:hover { background: rgba(255, 255, 255, 0.26); }
+.plaza-detail-video-time { font-size: 0.72rem; font-variant-numeric: tabular-nums; color: rgba(255, 255, 255, 0.86); }
+.plaza-detail-video-controls-spacer { flex: 1; }
+
 .plaza-detail-missing {
   display: flex;
   flex-direction: column;

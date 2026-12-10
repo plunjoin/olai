@@ -20,7 +20,7 @@
   max-height: 560px;
 }
 .library-grid .card-video-container {
-  aspect-ratio: 16 / 10;
+  aspect-ratio: var(--asset-ratio, 16 / 10);
   height: auto;
   min-height: 0;
   max-height: none;

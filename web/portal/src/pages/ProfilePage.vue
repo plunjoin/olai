@@ -164,6 +164,7 @@ import PlazaDetail from '../components/plaza/PlazaDetail.vue';
 import PlazaRail from '../components/plaza/PlazaRail.vue';
 import { accountRequest, type Account } from '../lib/account';
 import { setGalleryFavorite } from '../lib/gallery';
+import { coverAspectRatio } from '../lib/galleryDetail';
 import { intlLocale, t } from '../lib/i18n';
 import { getProfileFavorites, getProfileWorks, getPublicProfile, setBlocked, setFollow, type PublicProfile } from '../lib/people';
 import { avatarTheme, bannerTheme, uploadedBannerURL } from '../lib/profile';
@@ -213,12 +214,7 @@ const cards = computed<MasonryItem[]>(() => visible.value.map(asset => ({
 })));
 
 function ratioOf(asset: Asset): string {
-  if (asset.kind === 'image') {
-    if (asset.imageWidth && asset.imageHeight) return `${asset.imageWidth} / ${asset.imageHeight}`;
-    return '4 / 5';
-  }
-  if (asset.kind === 'video') return '16 / 10';
-  return '1 / 1';
+  return coverAspectRatio(asset);
 }
 const joined = computed(() => profile.value?.joinedAt ? new Date(profile.value.joinedAt).toLocaleDateString(intlLocale(), { year: 'numeric', month: 'long' }) : '');
 // The cover is the owner's choice: an uploaded picture, or one of the preset
