@@ -98,7 +98,7 @@ import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
 import { Bookmark, Download, Ellipsis, Flag, Image as ImageIcon, Music2, Share2, Video } from 'lucide-vue-next';
 import { PillGroup } from 'familiar-vue/layout';
 import AccountAvatar from '../AccountAvatar.vue';
-import { galleryKindLabel, galleryTitle } from '../../lib/galleryDetail';
+import { galleryKindLabel, galleryTitle, coverAspectRatio } from '../../lib/galleryDetail';
 import { t } from '../../lib/i18n';
 import type { Asset } from '../../lib/types';
 
@@ -125,16 +125,7 @@ const imageSrc = computed(() => {
   if (asset.kind === 'image') return asset.thumbnail || asset.url || '';
   return asset.coverThumbnail || asset.coverUrl || (asset.kind === 'music' ? '' : asset.thumbnail || '');
 });
-const ratio = computed(() => {
-  if (props.ratio) return props.ratio;
-  const asset = props.asset;
-  if (asset.kind === 'image') {
-    if (asset.imageWidth && asset.imageHeight) return `${asset.imageWidth} / ${asset.imageHeight}`;
-    return '4 / 5';
-  }
-  if (asset.kind === 'video') return '16 / 10';
-  return '1 / 1';
-});
+const ratio = computed(() => props.ratio || coverAspectRatio(props.asset));
 
 function closeMenu() { menuOpen.value = false; }
 async function toggleMenu(event: MouseEvent) {

@@ -93,7 +93,7 @@ import AssetCard from './AssetCard.vue';
 import Companion from './Companion.vue';
 import TagEditorDialog from './TagEditorDialog.vue';
 import WorkEditorDialog from './WorkEditorDialog.vue';
-import { galleryKindLabel } from '../lib/galleryDetail';
+import { coverAspectRatio, galleryKindLabel } from '../lib/galleryDetail';
 import { t } from '../lib/i18n';
 import { put } from '../lib/storage';
 import type { Asset, WorkMetaChange } from '../lib/types';
@@ -164,6 +164,7 @@ function countFor(key: Filter) {
 }
 /** Reserve the image's ratio before it loads so masonry columns do not jump. */
 function ratioStyle(asset: Asset) {
+  if (asset.kind === 'video') return { '--asset-ratio': coverAspectRatio(asset) };
   if (asset.kind !== 'image' || !asset.imageWidth || !asset.imageHeight) return undefined;
   return { '--asset-ratio': `${asset.imageWidth} / ${asset.imageHeight}` };
 }

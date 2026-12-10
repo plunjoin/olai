@@ -62,6 +62,26 @@ function formatDuration(seconds: number): string {
   return `${minutes}:${String(total % 60).padStart(2, '0')}`;
 }
 
+
+/** CSS aspect-ratio for cover cards. Generation stores "9:16" / "16:9" in options. */
+export function coverAspectRatio(asset: Asset): string {
+  const requested = asset.options?.aspect_ratio;
+  if (asset.kind === 'video' && typeof requested === 'string') {
+    const match = requested.trim().match(/^(\d{1,4}):(\d{1,4})$/);
+    if (match) {
+      const width = Number(match[1]);
+      const height = Number(match[2]);
+      if (width > 0 && height > 0) return `${width} / ${height}`;
+    }
+  }
+  if (asset.kind === 'image') {
+    if (asset.imageWidth && asset.imageHeight) return `${asset.imageWidth} / ${asset.imageHeight}`;
+    return '4 / 5';
+  }
+  if (asset.kind === 'video') return '16 / 10';
+  return '1 / 1';
+}
+
 export function galleryPublishedAt(createdAt: number): string {
   const date = new Date(createdAt);
   if (!Number.isFinite(date.getTime())) return t('时间未知');
