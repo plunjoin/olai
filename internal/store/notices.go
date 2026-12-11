@@ -103,6 +103,16 @@ func clipNotice(value string, max int) string {
 	return strings.TrimSpace(string(runes))
 }
 
+// DeleteNotification removes one reminder written in the same moment, so a
+// reply and a mention of the same person do not both land. A miss is not an
+// error: the row may never have been written.
+func (d *DB) DeleteNotification(ctx context.Context, userID, actorID, kind, workKey string, createdAt int64) error {
+	_, err := d.ExecContext(ctx, `DELETE FROM notifications
+		WHERE user_id = ? AND actor_id = ? AND kind = ? AND work_key = ? AND created_at = ?`,
+		userID, actorID, kind, workKey, createdAt)
+	return err
+}
+
 // AddNotification stores one reminder. A notice to yourself, or an unknown
 // kind, is dropped: those are caller bugs, not rows the reader should see.
 func (d *DB) AddNotification(ctx context.Context, notice Notification) error {

@@ -13,17 +13,25 @@ import (
 
 // A mention is a published handle, not an email and not a word that merely
 // contains @. The handle rules live with profiles; this only finds candidates.
-var mentionPattern = regexp.MustCompile(`(?:^|[^a-zA-Z0-9])@([a-zA-Z0-9][a-zA-Z0-9-]{1,18}[a-zA-Z0-9])(?:[^a-zA-Z0-9-]|$)`)
+//
+// The character after the handle is checked in code. RE2 has no lookahead, and
+// consuming that character would swallow the space before the next @, so
+// "@river @opal" would only notify river. The client uses the same shape with a
+// lookahead; both must keep agreeing.
+var mentionPattern = regexp.MustCompile(`(?:^|[^a-zA-Z0-9])@([a-zA-Z0-9][a-zA-Z0-9-]{1,18}[a-zA-Z0-9])`)
 
 func mentionedHandles(body string) []string {
-	matches := mentionPattern.FindAllStringSubmatch(body, -1)
-	if len(matches) == 0 {
+	indexes := mentionPattern.FindAllStringSubmatchIndex(body, -1)
+	if len(indexes) == 0 {
 		return nil
 	}
 	seen := map[string]bool{}
-	out := make([]string, 0, len(matches))
-	for _, match := range matches {
-		handle := strings.ToLower(match[1])
+	out := make([]string, 0, len(indexes))
+	for _, loc := range indexes {
+		if loc[3] < len(body) && handleByte(body[loc[3]]) {
+			continue
+		}
+		handle := strings.ToLower(body[loc[2]:loc[3]])
 		if seen[handle] || strings.Contains(handle, "--") || len(handle) < 3 || len(handle) > 20 {
 			continue
 		}
@@ -34,6 +42,10 @@ func mentionedHandles(body string) []string {
 		}
 	}
 	return out
+}
+
+func handleByte(value byte) bool {
+	return value == '-' || (value >= '0' && value <= '9') || (value >= 'A' && value <= 'Z') || (value >= 'a' && value <= 'z')
 }
 
 // noticeTitle is the creator's own name for the work. It never falls back to
@@ -109,12 +121,28 @@ func (m *Manager) notifyComment(ctx context.Context, ownerID, actorID, workKey, 
 		})
 		notifiedOwner = true
 	}
+	// Same timestamp as the reply, so the owner's mention can be told apart
+	// from an older one on this work and dropped without touching the reply.
+	m.notifyMentions(ctx, actorID, workKey, title, body, now)
+	if notifiedOwner {
+		_ = m.DB.DeleteNotification(ctx, ownerID, actorID, store.NoticeMention, workKey, now)
+	}
+}
+
+// NotifyMentions tells each mentioned account once. An empty workKey means
+// the mention arrived in a private message, not under a work. The caller
+// already stored the message; a failure here is ignored so the author is not
+// asked to retry and post it twice. Self, a block and a switched-off reminder
+// are skipped. At most five handles are considered.
+func (m *Manager) NotifyMentions(ctx context.Context, actorID, workKey, title, body string) {
+	m.notifyMentions(ctx, actorID, workKey, title, body, time.Now().UnixMilli())
+}
+
+func (m *Manager) notifyMentions(ctx context.Context, actorID, workKey, title, body string, now int64) {
+	excerpt := noticeExcerpt(body)
 	for _, handle := range mentionedHandles(body) {
 		profile, err := m.DB.ProfileByHandle(ctx, handle)
 		if err != nil || profile == nil {
-			continue
-		}
-		if profile.UserID == ownerID && notifiedOwner {
 			continue
 		}
 		if !m.wantNotice(ctx, profile.UserID, actorID, store.NoticeMention) {

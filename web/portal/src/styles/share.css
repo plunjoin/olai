@@ -138,6 +138,56 @@
 .share-send:disabled { cursor: default; opacity: 0.7; }
 .share-send.is-sent { background: transparent; color: #2f9e78; opacity: 1; }
 
+/* The @ list shared by comments and private messages. It opens upward from the
+   box, because both composers sit at the bottom of their column. */
+.mention-menu {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: calc(100% + 6px);
+  z-index: 6;
+  max-height: 248px;
+  overflow-y: auto;
+  padding: 4px;
+  border: 1px solid var(--plaza-line, #e8e3da);
+  border-radius: 14px;
+  background: #fff;
+  box-shadow: 0 16px 40px -24px rgba(30, 28, 25, 0.55);
+}
+.mention-menu ul { display: flex; flex-direction: column; gap: 1px; margin: 0; padding: 0; list-style: none; }
+.mention-menu button {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  min-height: 44px;
+  padding: 5px 8px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+}
+.mention-menu button.is-active, .mention-menu button:hover { background: #f6f4ef; }
+.mention-menu .account-avatar-media { width: 28px; height: 28px; border-radius: 50%; flex-shrink: 0; }
+.mention-menu button > span { display: flex; flex-direction: column; min-width: 0; }
+.mention-menu strong {
+  overflow: hidden;
+  color: #1e1c19;
+  font-size: 13px;
+  font-weight: 650;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mention-menu small {
+  overflow: hidden;
+  color: #8c857a;
+  font-size: 11.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mention-menu-note { margin: 0; padding: 9px 10px; color: #8c857a; font-size: 12px; }
+
 .share-empty { margin: 2px 0; padding: 12px 4px; color: #8c857a; font-size: 12.5px; line-height: 1.65; text-align: center; }
 .share-empty a { color: #1e1c19; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
 .share-error { margin: 0; padding: 8px 10px; border-radius: 10px; background: #fdf0f3; color: #c04460; font-size: 12px; line-height: 1.6; }

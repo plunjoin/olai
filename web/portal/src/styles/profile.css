@@ -194,6 +194,8 @@
 .messages-list h2 { margin: 0; padding: 16px 16px 8px; font-size: 14px; font-weight: 700; letter-spacing: -0.02em; }
 .messages-list .fv-msg-inbox { padding: 0 6px 8px; }
 .messages-thread { display: flex; flex-direction: column; height: 100%; padding: 16px 18px; }
+.messages-compose { position: relative; }
+.messages-compose .mention-menu { left: 0; right: 0; }
 .messages-thread > .fv-msg-thread { flex: 1; min-height: 0; }
 .messages-notices { display: flex; flex-direction: column; gap: 2px; padding: 12px; overflow: auto; }
 .notice-row { display: flex; align-items: flex-start; gap: 12px; padding: 12px 10px; border-radius: 14px; }

@@ -67,6 +67,24 @@
                 <AccountAvatar v-if="who && !message.mine" :name="who.name" :avatar="who.avatar" :size="28" />
               </template>
             </MessageThread>
+            <div
+              ref="composeRoot"
+              class="messages-compose"
+              @keydown.capture="onComposerKey"
+              @keyup="onComposerCaret"
+              @click="onComposerCaret"
+              @input="onComposerCaret"
+              @focusout="closeMentionSoon"
+            >
+            <MentionMenu
+              ref="mentionMenu"
+              :open="mentionOpen"
+              :people="mentionPeople"
+              :loading="mentionLoading"
+              :error="mentionError"
+              :idle="mentionIdle"
+              @pick="pickMention"
+            />
             <MessageComposer
               :key="active"
               ref="composer"
@@ -87,6 +105,7 @@
               :palette="messagePalette"
               @submit="submit"
             />
+            </div>
           </section>
           <section v-else class="messages-thread">
             <p v-if="threadError" class="profile-notice" role="alert">{{ threadError }}</p>
@@ -118,17 +137,19 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { MessageComposer, MessageInbox, MessageThread, type MessageDraft, type MessagesPalette } from 'familiar-vue/messages';
 import AccountAvatar from '../components/AccountAvatar.vue';
+import MentionMenu from '../components/MentionMenu.vue';
 import PlazaRail from '../components/plaza/PlazaRail.vue';
 import { accountRequest, type Account } from '../lib/account';
+import { applyMention, mentionTokenAtCaret, type MentionToken } from '../lib/mentions';
 import { intlLocale, t } from '../lib/i18n';
 import { MEDIA_PATH, uploadMedia } from '../lib/mediaStorage';
 import {
-  getConversation, getInbox, getNotifications, getPublicProfile, sendMessage,
-  type DirectMessage, type InboxItem, type NoticeItem, type NoticeKind,
+  getConversation, getInbox, getNotifications, getPublicProfile, searchUsers, sendMessage,
+  type DirectMessage, type InboxItem, type NoticeItem, type NoticeKind, type ShareUser,
 } from '../lib/people';
 
 const tabs = [
@@ -169,6 +190,16 @@ const notices = ref<NoticeItem[]>([]);
 const noticeError = ref('');
 const noticeUnread = ref<Record<NoticeKind, number>>({ reply: 0, mention: 0, like: 0, system: 0 });
 const composer = ref<{ clear: () => void } | null>(null);
+const composeRoot = ref<HTMLElement | null>(null);
+const mentionMenu = ref<{ onKey: (event: KeyboardEvent) => boolean } | null>(null);
+const mentionOpen = ref(false);
+const mentionPeople = ref<ShareUser[]>([]);
+const mentionLoading = ref(false);
+const mentionError = ref('');
+const mentionIdle = ref(false);
+let mentionToken: MentionToken | null = null;
+let mentionTimer: number | undefined;
+let mentionController: AbortController | null = null;
 const thread = ref<{ locate: (id: string) => void; revealLatest: () => void } | null>(null);
 let noticeToken = 0;
 
@@ -225,6 +256,8 @@ function badge(id: CenterTab) {
 function sentence(item: NoticeItem) {
   const name = item.actor?.name || t('有人');
   if (item.kind === 'reply') return t('{name} 评论了你的作品', { name });
+  // A mention with no work arrived in a private message, not under a work.
+  if (item.kind === 'mention' && !item.workId) return t('{name} 在私信里提到了你', { name });
   if (item.kind === 'mention') return t('{name} 在评论里提到了你', { name });
   if (item.kind === 'like') return t('{name} 收藏了你的作品', { name });
   return item.title || item.excerpt || t('系统通知');
@@ -341,6 +374,7 @@ async function submit(draftMessage: MessageDraft) {
     if (active.value === handle) {
       messages.value = result.messages || [];
       composer.value?.clear();
+      closeMention();
       thread.value?.revealLatest();
     }
     const next = { ...drafts.value };
@@ -376,10 +410,112 @@ function onQuick(event: { id: string; action: { id: string } }) {
   replyIds.value = { ...replyIds.value, [active.value]: message.id };
 }
 
+function composerArea(): HTMLTextAreaElement | null {
+  // The composer only exposes clear(). The box is the textarea inside this column.
+  return composeRoot.value?.querySelector('textarea') ?? null;
+}
+
+function onComposerCaret(event: Event) {
+  const area = composerArea();
+  // A click on the list also bubbles here. Reading the box then would reopen
+  // the menu with the handle that was just inserted.
+  if (!area || event.target !== area) return;
+  refreshMention(area.value, area.selectionStart ?? area.value.length);
+}
+
+function onComposerKey(event: KeyboardEvent) {
+  if (event.isComposing || event.keyCode === 229) return;
+  if (event.key === 'Escape' && mentionOpen.value) {
+    event.preventDefault();
+    event.stopPropagation();
+    closeMention();
+    return;
+  }
+  if (!mentionMenu.value?.onKey(event)) return;
+  event.preventDefault();
+  event.stopPropagation();
+}
+
+function refreshMention(value: string, caret: number) {
+  window.clearTimeout(mentionTimer);
+  const token = mentionTokenAtCaret(value, caret);
+  mentionToken = token;
+  if (!token) {
+    closeMention();
+    return;
+  }
+  mentionOpen.value = true;
+  mentionError.value = '';
+  const query = token.query;
+  // With nothing typed yet, the other person in this conversation is the guess.
+  if (!query) {
+    mentionController?.abort();
+    mentionPeople.value = person.value ? [person.value] : [];
+    mentionLoading.value = false;
+    mentionIdle.value = true;
+    return;
+  }
+  mentionIdle.value = false;
+  mentionPeople.value = [];
+  mentionLoading.value = true;
+  mentionTimer = window.setTimeout(() => { void runMentionSearch(query); }, 200);
+}
+
+async function runMentionSearch(query: string) {
+  mentionController?.abort();
+  const controller = new AbortController();
+  mentionController = controller;
+  try {
+    const result = await searchUsers(query, controller.signal, 'mention');
+    if (controller.signal.aborted || mentionToken?.query !== query) return;
+    mentionPeople.value = result.users.slice(0, 8);
+    mentionError.value = '';
+  } catch (cause) {
+    if (controller.signal.aborted) return;
+    mentionPeople.value = [];
+    mentionError.value = cause instanceof Error ? cause.message : t('搜索暂不可用，请稍后重试。');
+  } finally {
+    if (!controller.signal.aborted) mentionLoading.value = false;
+  }
+}
+
+function pickMention(who: ShareUser) {
+  const token = mentionToken;
+  const handle = active.value;
+  if (!token || !handle) return;
+  const next = applyMention(drafts.value[handle] ?? '', token, who.id, 2000);
+  drafts.value = { ...drafts.value, [handle]: next.value };
+  closeMention();
+  void nextTick(() => {
+    const area = composerArea();
+    area?.focus();
+    area?.setSelectionRange(next.caret, next.caret);
+  });
+}
+
+function closeMention() {
+  window.clearTimeout(mentionTimer);
+  mentionController?.abort();
+  mentionOpen.value = false;
+  mentionPeople.value = [];
+  mentionLoading.value = false;
+  mentionError.value = '';
+  mentionIdle.value = false;
+  mentionToken = null;
+}
+
+function closeMentionSoon(event: FocusEvent) {
+  const next = event.relatedTarget;
+  if (next instanceof Node && (event.currentTarget as HTMLElement | null)?.contains(next)) return;
+  window.setTimeout(closeMention, 120);
+}
+
 function locateReply() {
   const id = replyIds.value[active.value];
   if (id) thread.value?.locate(id);
 }
+
+watch(active, () => closeMention());
 
 watch([active, tab, loading], () => {
   if (!me.value || loading.value) return;
@@ -398,4 +534,5 @@ onMounted(async () => {
   } catch { /* 未登录时只显示登录提示。 */ }
   finally { loading.value = false; }
 });
+onBeforeUnmount(closeMention);
 </script>
