@@ -168,8 +168,9 @@ export async function getNotifications(kind?: NoticeKind): Promise<{ notificatio
 /** One account the signed-in viewer may share a work with. */
 export interface ShareUser { id: string; name: string; avatar: string }
 
-export function searchUsers(query: string, signal?: AbortSignal): Promise<{ users: ShareUser[] }> {
-  return peopleRequest(`/api/users?q=${encodeURIComponent(query)}`, { signal });
+export function searchUsers(query: string, signal?: AbortSignal, purpose?: 'mention'): Promise<{ users: ShareUser[] }> {
+  const extra = purpose ? `&purpose=${purpose}` : '';
+  return peopleRequest(`/api/users?q=${encodeURIComponent(query)}${extra}`, { signal });
 }
 
 export function getFavoriteFolders(): Promise<{ folders: FavoriteFolder[] }> {

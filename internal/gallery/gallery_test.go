@@ -597,3 +597,111 @@ func TestCommentAuthorMatchesTheAccount(t *testing.T) {
 		t.Fatalf("work author = %v", workAuthor)
 	}
 }
+
+func TestMentionedHandles(t *testing.T) {
+	got := mentionedHandles("@River @river email@river.com @no @opal")
+	if strings.Join(got, ",") != "river,opal" {
+		t.Fatalf("handles = %v", got)
+	}
+	got = mentionedHandles("@aaa @bbb @ccc @ddd @eee @fff")
+	if strings.Join(got, ",") != "aaa,bbb,ccc,ddd,eee" {
+		t.Fatalf("cap = %v", got)
+	}
+	if handles := mentionedHandles("@ab @a--b @river-"); len(handles) != 0 {
+		t.Fatalf("rejected handles = %v", handles)
+	}
+}
+
+func TestCommentMentionsNotifyOnce(t *testing.T) {
+	ctx := context.Background()
+	m, db := galleryManager(t)
+	for _, id := range []string{"owner", "commenter", "river", "opal", "quiet", "blocked", "sixth"} {
+		galleryUser(t, db, id)
+	}
+	galleryProfile(t, db, "owner", "owner", nil)
+	galleryProfile(t, db, "river", "river", nil)
+	galleryProfile(t, db, "opal", "opal", nil)
+	galleryProfile(t, db, "sixth", "sixth", nil)
+	galleryProfile(t, db, "quiet", "quiet", func(profile *store.Profile) { profile.NotifyMention = false })
+	galleryProfile(t, db, "blocked", "blocked", nil)
+	if err := db.Block(ctx, "commenter", "blocked"); err != nil {
+		t.Fatalf("block: %v", err)
+	}
+	key := strings.Repeat("d", 64)
+	galleryAsset(t, db, "owner", key)
+	// An older mention must survive the new comment. The delete only removes the
+	// mention written with the reply, not every mention of this person.
+	if err := db.AddNotification(ctx, store.Notification{
+		ID: "old-mention", UserID: "owner", ActorID: "commenter",
+		Kind: store.NoticeMention, WorkKey: key,
+		Body: store.NoticeText("", "earlier"), CreatedAt: 1,
+	}); err != nil {
+		t.Fatalf("old mention: %v", err)
+	}
+	user := &store.SessionUser{ID: "commenter"}
+	body := "@River @river @opal @owner @quiet @blocked @sixth email@river.com @no"
+	if _, err := m.AddComment(ctx, galleryRequest(t, "/api/gallery/gallery_"+key+"/comments"), user, "gallery_"+key, body); err != nil {
+		t.Fatalf("add comment: %v", err)
+	}
+
+	assertMention := func(userID string) {
+		t.Helper()
+		notes := galleryNotices(t, db, userID)
+		if len(notes) != 1 || notes[0].Kind != store.NoticeMention || notes[0].WorkKey != key || notes[0].ActorID != "commenter" {
+			t.Fatalf("%s notices = %+v", userID, notes)
+		}
+		if !strings.Contains(notes[0].Body, "@River") {
+			t.Fatalf("%s body = %s", userID, notes[0].Body)
+		}
+	}
+	assertMention("river")
+	assertMention("opal")
+	for _, id := range []string{"quiet", "blocked", "sixth", "commenter"} {
+		if notes := galleryNotices(t, db, id); len(notes) != 0 {
+			t.Fatalf("%s notices = %+v", id, notes)
+		}
+	}
+	owner := galleryNotices(t, db, "owner")
+	if len(owner) != 2 || owner[0].Kind != store.NoticeReply || owner[0].WorkKey != key || owner[1].ID != "old-mention" {
+		t.Fatalf("owner notices = %+v", owner)
+	}
+}
+
+func TestNotifyMentionsInAPrivateMessage(t *testing.T) {
+	ctx := context.Background()
+	m, db := galleryManager(t)
+	galleryUser(t, db, "author")
+	galleryUser(t, db, "river")
+	galleryProfile(t, db, "author", "author", nil)
+	galleryProfile(t, db, "river", "river", nil)
+
+	m.NotifyMentions(ctx, "author", "", "", "see @river, @nope and @author")
+	river := galleryNotices(t, db, "river")
+	if len(river) != 1 || river[0].Kind != store.NoticeMention || river[0].WorkKey != "" || river[0].ActorID != "author" {
+		t.Fatalf("river notices = %+v", river)
+	}
+	if notes := galleryNotices(t, db, "author"); len(notes) != 0 {
+		t.Fatalf("author was told about mentioning themself: %+v", notes)
+	}
+}
+
+func galleryProfile(t *testing.T, db *store.DB, userID, handle string, edit func(*store.Profile)) {
+	t.Helper()
+	profile := store.DefaultProfile(userID, handle)
+	profile.UpdatedAt = 1
+	if edit != nil {
+		edit(&profile)
+	}
+	if err := db.SaveProfile(context.Background(), profile); err != nil {
+		t.Fatalf("save profile %s: %v", handle, err)
+	}
+}
+
+func galleryNotices(t *testing.T, db *store.DB, userID string) []store.Notification {
+	t.Helper()
+	notes, err := db.Notifications(context.Background(), userID, "", 20, 0)
+	if err != nil {
+		t.Fatalf("notifications %s: %v", userID, err)
+	}
+	return notes
+}

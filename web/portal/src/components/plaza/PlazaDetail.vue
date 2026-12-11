@@ -205,7 +205,7 @@
                 </component>
                 <time :datetime="new Date(comment.createdAt).toISOString()">{{ relativeTime(comment.createdAt) }}</time>
               </header>
-              <p>{{ comment.body }}</p>
+              <p><template v-for="(part, index) in mentionParts(comment.body)" :key="index"><RouterLink v-if="part.handle" class="plaza-mention" :to="`/u/${part.handle}`">{{ part.text }}</RouterLink><template v-else>{{ part.text }}</template></template></p>
             </article>
             <button v-if="commentsNext !== null" type="button" class="plaza-comment-more" :disabled="commentsLoading" @click="loadComments(commentsNext, true)">
               {{ commentsLoading ? t('正在加载评论…') : t('加载更多评论') }}
@@ -218,13 +218,28 @@
         <template v-if="user">
           <AccountAvatar :name="userName" :avatar="user.avatar" :size="26" />
           <div class="plaza-detail-composer-box">
+            <MentionMenu
+              ref="mentionMenu"
+              :open="mentionOpen"
+              :people="mentionPeople"
+              :loading="mentionLoading"
+              :error="mentionError"
+              :idle="mentionIdle"
+              @pick="pickMention"
+            />
             <textarea
+              ref="commentBox"
               v-model="commentDraft"
               rows="1"
               maxlength="500"
               :placeholder="t('添加评论…')"
               :aria-label="t('添加评论')"
+              :aria-expanded="mentionOpen"
+              aria-autocomplete="list"
+              @input="onCommentInput"
+              @keydown="onCommentKey"
               @keydown.enter.exact="onComposerEnter"
+              @blur="closeMentionSoon"
             />
             <button type="button" class="plaza-detail-send" :disabled="!canComment" :aria-label="t('发送评论')" :title="t('发送评论')" @click="submitComment">
               <LoaderCircle v-if="commentBusy" :size="16" class="spin" /><Send v-else :size="16" />
@@ -256,11 +271,14 @@ import {
   Maximize2, MessageCircle, Music2, Pause, PenLine, Play, Send, Share2, Video, X,
 } from 'lucide-vue-next';
 import AccountAvatar from '../AccountAvatar.vue';
+import MentionMenu from '../MentionMenu.vue';
 import {
   getGalleryComments, postGalleryComment, type GalleryCommentsPage,
 } from '../../lib/gallery';
 import { galleryKindLabel, galleryParameters, galleryPublishedAt, galleryTitle } from '../../lib/galleryDetail';
 import { intlLocale, t } from '../../lib/i18n';
+import { applyMention, mentionTokenAtCaret, splitMentions, type MentionToken } from '../../lib/mentions';
+import { searchUsers, type ShareUser } from '../../lib/people';
 import { containedMediaRect, flyPlazaMedia, mediaRatio, type PlazaMotionSource } from '../../lib/plazaMotion';
 import type { Account } from '../../lib/account';
 import type { Asset, GalleryComment } from '../../lib/types';
@@ -314,7 +332,21 @@ const commentsLoading = ref(false);
 const commentsError = ref('');
 const commentDraft = ref('');
 const commentBusy = ref(false);
+const commentBox = ref<HTMLTextAreaElement | null>(null);
+const mentionMenu = ref<{ onKey: (event: KeyboardEvent) => boolean } | null>(null);
+const mentionOpen = ref(false);
+const mentionPeople = ref<ShareUser[]>([]);
+const mentionLoading = ref(false);
+const mentionError = ref('');
+const mentionIdle = ref(false);
+let mentionToken: MentionToken | null = null;
+let mentionTimer: number | undefined;
+let mentionController: AbortController | null = null;
 let commentsController: AbortController | null = null;
+
+function mentionParts(body: string) {
+  return splitMentions(body);
+}
 
 const title = computed(() => galleryTitle(props.asset));
 const kindLabel = computed(() => galleryKindLabel(props.asset.kind));
@@ -397,8 +429,106 @@ function compositionKey(event: KeyboardEvent): boolean {
 }
 function onComposerEnter(event: KeyboardEvent) {
   if (compositionKey(event)) return;
+  // Enter picks the highlighted person while the list is open.
+  if (mentionMenu.value?.onKey(event)) {
+    event.preventDefault();
+    return;
+  }
   event.preventDefault();
   void submitComment();
+}
+
+function onCommentKey(event: KeyboardEvent) {
+  if (compositionKey(event)) return;
+  if (event.key === 'Escape' && mentionOpen.value) {
+    event.preventDefault();
+    event.stopPropagation();
+    closeMention();
+    return;
+  }
+  if (event.key !== 'Enter' && mentionMenu.value?.onKey(event)) event.preventDefault();
+}
+
+function onCommentInput(event: Event) {
+  const area = event.target as HTMLTextAreaElement;
+  refreshMention(area.value, area.selectionStart ?? area.value.length);
+}
+
+function refreshMention(value: string, caret: number) {
+  window.clearTimeout(mentionTimer);
+  const token = mentionTokenAtCaret(value, caret);
+  mentionToken = token;
+  if (!token) {
+    closeMention();
+    return;
+  }
+  mentionOpen.value = true;
+  mentionError.value = '';
+  const query = token.query;
+  if (!query) {
+    mentionController?.abort();
+    mentionPeople.value = mentionGuess();
+    mentionLoading.value = false;
+    mentionIdle.value = true;
+    return;
+  }
+  mentionIdle.value = false;
+  mentionPeople.value = [];
+  mentionLoading.value = true;
+  mentionTimer = window.setTimeout(() => { void runMentionSearch(query); }, 200);
+}
+
+async function runMentionSearch(query: string) {
+  mentionController?.abort();
+  const controller = new AbortController();
+  mentionController = controller;
+  try {
+    const result = await searchUsers(query, controller.signal, 'mention');
+    if (controller.signal.aborted || mentionToken?.query !== query) return;
+    mentionPeople.value = result.users.slice(0, 8);
+    mentionError.value = '';
+  } catch (cause) {
+    if (controller.signal.aborted) return;
+    mentionPeople.value = [];
+    mentionError.value = cause instanceof Error ? cause.message : t('搜索暂不可用，请稍后重试。');
+  } finally {
+    if (!controller.signal.aborted) mentionLoading.value = false;
+  }
+}
+
+function mentionGuess(): ShareUser[] {
+  const author = props.asset.author;
+  if (!author?.id || props.asset.owner) return [];
+  return [{ id: author.id, name: author.name || author.id, avatar: author.avatar || '' }];
+}
+
+function pickMention(person: ShareUser) {
+  const token = mentionToken;
+  if (!token) return;
+  const next = applyMention(commentDraft.value, token, person.id, 500);
+  commentDraft.value = next.value;
+  closeMention();
+  void nextTick(() => {
+    const area = commentBox.value;
+    area?.focus();
+    area?.setSelectionRange(next.caret, next.caret);
+  });
+}
+
+function closeMention() {
+  window.clearTimeout(mentionTimer);
+  mentionController?.abort();
+  mentionOpen.value = false;
+  mentionPeople.value = [];
+  mentionLoading.value = false;
+  mentionError.value = '';
+  mentionIdle.value = false;
+  mentionToken = null;
+}
+
+/** Blur also fires when the reader clicks a row; the click lands first. */
+function closeMentionSoon() {
+  window.setTimeout(closeMention, 120);
 }
 
 async function submitComment() {
@@ -413,6 +543,7 @@ async function submitComment() {
     // one row further down.
     if (commentsNext.value !== null) commentsNext.value += 1;
     commentDraft.value = '';
+    closeMention();
     notify(t('评论已发布。'));
     await nextTick();
     scrollToComments();
@@ -533,6 +664,7 @@ watch(() => props.asset.id, () => {
   commentTotal.value = 0;
   commentsNext.value = null;
   commentDraft.value = '';
+  closeMention();
   void loadComments(0);
 });
 watch(moreOpen, open => {
@@ -560,6 +692,7 @@ onMounted(async () => {
 });
 onBeforeUnmount(() => {
   commentsController?.abort();
+  closeMention();
   window.clearTimeout(copyTimer);
   document.removeEventListener('click', onDocumentClick);
   window.removeEventListener('keydown', onKeydown);

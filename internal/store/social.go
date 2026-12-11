@@ -335,6 +335,18 @@ func escapedLike(value string) string {
 // whose permission the viewer does not meet. The viewer never sees themselves.
 // Handle prefix matches come first.
 func (d *DB) SearchMessageUsers(ctx context.Context, viewerID, query string, limit int) ([]UserSearchResult, error) {
+	return d.searchUsers(ctx, viewerID, query, limit, false)
+}
+
+// SearchMentionUsers finds accounts the viewer may @ in a comment or a private
+// message. A closed inbox does not hide someone: a mention is a reminder, not
+// a conversation. The viewer, banned accounts and either-direction blocks stay
+// out. Handle prefix matches come first.
+func (d *DB) SearchMentionUsers(ctx context.Context, viewerID, query string, limit int) ([]UserSearchResult, error) {
+	return d.searchUsers(ctx, viewerID, query, limit, true)
+}
+
+func (d *DB) searchUsers(ctx context.Context, viewerID, query string, limit int, mention bool) ([]UserSearchResult, error) {
 	needle := strings.ToLower(strings.TrimSpace(query))
 	if needle == "" || limit <= 0 {
 		return nil, nil
@@ -342,11 +354,10 @@ func (d *DB) SearchMessageUsers(ctx context.Context, viewerID, query string, lim
 	escaped := escapedLike(needle)
 	contains := "%" + escaped + "%"
 	prefix := escaped + "%"
-	rows, err := d.QueryContext(ctx, `SELECT p.user_id, p.handle, u.name, u.email, u.avatar
-		FROM user_profiles p
-		JOIN users u ON u.id = p.user_id
-		WHERE p.user_id <> ?
-			AND p.allow_messages = 1
+	messageGate := ""
+	args := []any{viewerID}
+	if !mention {
+		messageGate = `AND p.allow_messages = 1
 			AND (
 				p.message_permission IN ('', 'everyone')
 				OR (p.message_permission = 'followers' AND EXISTS (
@@ -356,7 +367,15 @@ func (d *DB) SearchMessageUsers(ctx context.Context, viewerID, query string, lim
 				OR (p.message_permission = 'mutual'
 					AND EXISTS (SELECT 1 FROM user_follows f WHERE f.follower_id = ? AND f.followee_id = p.user_id)
 					AND EXISTS (SELECT 1 FROM user_follows f WHERE f.follower_id = p.user_id AND f.followee_id = ?))
-			)
+			)`
+		args = append(args, viewerID, viewerID, viewerID, viewerID)
+	}
+	args = append(args, viewerID, viewerID, contains, contains, prefix, limit)
+	rows, err := d.QueryContext(ctx, `SELECT p.user_id, p.handle, u.name, u.email, u.avatar
+		FROM user_profiles p
+		JOIN users u ON u.id = p.user_id
+		WHERE p.user_id <> ?
+			`+messageGate+`
 			AND u.system = 0
 			AND NOT EXISTS (SELECT 1 FROM user_bans b WHERE b.user_id = p.user_id)
 			AND NOT EXISTS (SELECT 1 FROM user_blocks x
@@ -364,8 +383,7 @@ func (d *DB) SearchMessageUsers(ctx context.Context, viewerID, query string, lim
 					OR (x.blocker_id = p.user_id AND x.blocked_id = ?))
 			AND (LOWER(p.handle) LIKE ? ESCAPE '\' OR LOWER(u.name) LIKE ? ESCAPE '\')
 		ORDER BY CASE WHEN LOWER(p.handle) LIKE ? ESCAPE '\' THEN 0 ELSE 1 END, LOWER(p.handle), p.handle
-		LIMIT ?`,
-		viewerID, viewerID, viewerID, viewerID, viewerID, viewerID, viewerID, contains, contains, prefix, limit)
+		LIMIT ?`, args...)
 	if err != nil {
 		return nil, err
 	}

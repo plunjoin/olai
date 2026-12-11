@@ -475,7 +475,13 @@ func (s *Server) handleUserSearch(w http.ResponseWriter, r *http.Request) {
 	if runes := []rune(query); len(runes) > 40 {
 		query = string(runes[:40])
 	}
-	results, err := s.DB.SearchMessageUsers(r.Context(), user.ID, query, 20)
+	// purpose=mention is the @ picker. A closed inbox still belongs there:
+	// mentioning someone is a reminder, not a conversation.
+	search := s.DB.SearchMessageUsers
+	if r.URL.Query().Get("purpose") == "mention" {
+		search = s.DB.SearchMentionUsers
+	}
+	results, err := search(r.Context(), user.ID, query, 20)
 	if err != nil {
 		writeError(w, http.StatusServiceUnavailable, "搜索暂不可用，请稍后重试。")
 		return

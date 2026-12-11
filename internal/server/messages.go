@@ -224,6 +224,11 @@ func (s *Server) handleConversation(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusServiceUnavailable, "私信暂不可用，请稍后重试。")
 			return
 		}
+		// The row is already stored. Mention reminders use the same @handle
+		// rules as a comment, but they are not tied to a work.
+		if s.Gallery != nil {
+			s.Gallery.NotifyMentions(r.Context(), user.ID, "", "", body)
+		}
 	}
 	messages, err := s.DB.DirectMessages(r.Context(), conversation.ID, 50, 0)
 	if err != nil {

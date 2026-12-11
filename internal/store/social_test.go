@@ -209,3 +209,65 @@ func TestDeleteUserClearsSocialRows(t *testing.T) {
 		t.Fatalf("follow survived account deletion: %+v err=%v", counts, err)
 	}
 }
+
+func TestMentionSearchKeepsClosedInboxes(t *testing.T) {
+	ctx := context.Background()
+	db := testDB(t)
+	for _, id := range []string{"viewer", "quiet", "opal", "banme", "blockme"} {
+		insertUser(t, db, id)
+	}
+	save := func(id, handle, permission string) {
+		t.Helper()
+		profile := DefaultProfile(id, handle)
+		profile.UpdatedAt = 1
+		if permission != "" {
+			profile.MessagePermission = permission
+		}
+		if err := db.SaveProfile(ctx, profile); err != nil {
+			t.Fatalf("profile %s: %v", handle, err)
+		}
+	}
+	save("viewer", "viewer", "")
+	save("quiet", "quiet", MessageNone)
+	save("opal", "opal", "")
+	save("banme", "banme", "")
+	save("blockme", "blockme", "")
+	if err := db.BanUser(ctx, "banme", "spam", "admin", 1); err != nil {
+		t.Fatalf("ban: %v", err)
+	}
+	if err := db.Block(ctx, "viewer", "blockme"); err != nil {
+		t.Fatalf("block: %v", err)
+	}
+
+	handles := func(results []UserSearchResult, err error) string {
+		t.Helper()
+		if err != nil {
+			t.Fatalf("search: %v", err)
+		}
+		out := make([]string, len(results))
+		for i, result := range results {
+			out[i] = result.Handle
+		}
+		return strings.Join(out, ",")
+	}
+	if got := handles(db.SearchMentionUsers(ctx, "viewer", "quiet", 10)); got != "quiet" {
+		t.Fatalf("mention search of a closed inbox = %q", got)
+	}
+	if got := handles(db.SearchMessageUsers(ctx, "viewer", "quiet", 10)); got != "" {
+		t.Fatalf("message search of a closed inbox = %q", got)
+	}
+	if got := handles(db.SearchMentionUsers(ctx, "viewer", "opal", 10)); got != "opal" {
+		t.Fatalf("mention search = %q", got)
+	}
+	if got := handles(db.SearchMessageUsers(ctx, "viewer", "opal", 10)); got != "opal" {
+		t.Fatalf("message search = %q", got)
+	}
+	for _, query := range []string{"viewer", "banme", "blockme"} {
+		if got := handles(db.SearchMentionUsers(ctx, "viewer", query, 10)); got != "" {
+			t.Fatalf("mention search %s = %q", query, got)
+		}
+		if got := handles(db.SearchMessageUsers(ctx, "viewer", query, 10)); got != "" {
+			t.Fatalf("message search %s = %q", query, got)
+		}
+	}
+}
