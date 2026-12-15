@@ -3,6 +3,7 @@ package server
 import (
 	"encoding/json"
 	"errors"
+	"math"
 	"net/http"
 	"regexp"
 	"strconv"
@@ -75,6 +76,14 @@ func recordError(value map[string]any, storeName string) string {
 		}
 		if _, ok := value["updatedAt"].(float64); !ok {
 			return "短片创意或更新时间无效。"
+		}
+		// 画布短片与旧分镜存在同一个列表里。version 1 不再要求阶段和创意。
+		if _, exists := value["version"]; exists {
+			version, ok := value["version"].(float64)
+			if !ok || version != 1 {
+				return "短片画布版本无效。"
+			}
+			return filmCanvasError(value)
 		}
 		if _, ok := value["idea"].(string); !ok {
 			return "短片创意或更新时间无效。"
@@ -208,6 +217,129 @@ func recordError(value map[string]any, storeName string) string {
 		}
 	}
 	return ""
+}
+
+var filmMediaHandle = regexp.MustCompile(`(?i)^/api/media/[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$`)
+
+// filmCanvasError checks a version-1 short-film canvas. Duration and reference
+// counts are not limited here: the graph is saved as drawn, and generation
+// refuses anything the current image or video API cannot accept.
+func filmCanvasError(value map[string]any) string {
+	nodes, ok := value["nodes"].([]any)
+	if !ok || len(nodes) > 80 {
+		return "短片画布格式无效。"
+	}
+	edges, ok := value["edges"].([]any)
+	if !ok || len(edges) > 200 {
+		return "短片画布格式无效。"
+	}
+	ids := map[string]bool{}
+	for _, item := range nodes {
+		node, ok := item.(map[string]any)
+		if !ok {
+			return "短片画布格式无效。"
+		}
+		id, _ := node["id"].(string)
+		if !recordIDRE.MatchString(id) || ids[id] {
+			return "短片画布格式无效。"
+		}
+		ids[id] = true
+		kind, _ := node["kind"].(string)
+		if kind != "image" && kind != "video" && kind != "text" {
+			return "短片画布格式无效。"
+		}
+		title, ok := node["title"].(string)
+		if !ok || utf8.RuneCountInString(title) > 120 {
+			return "短片画布格式无效。"
+		}
+		for _, field := range []string{"prompt", "content"} {
+			raw, exists := node[field]
+			if !exists || raw == nil {
+				continue
+			}
+			text, ok := raw.(string)
+			if !ok {
+				return "短片画布格式无效。"
+			}
+			if utf8.RuneCountInString(text) > 8000 {
+				return "短片节点正文过长。"
+			}
+		}
+		if !filmCoord(node["x"], -100000, 100000) || !filmCoord(node["y"], -100000, 100000) ||
+			!filmCoord(node["width"], 40, 4000) || !filmCoord(node["height"], 40, 4000) {
+			return "短片画布格式无效。"
+		}
+		if !optionalFilmMedia(node["mediaUrl"]) {
+			return "短片画布媒体地址无效。"
+		}
+		if raw, exists := node["meta"]; exists && raw != nil {
+			meta, ok := raw.(map[string]any)
+			if !ok || !optionalFilmMedia(meta["mediaUrl"]) {
+				return "短片画布媒体地址无效。"
+			}
+		}
+		if raw, exists := node["params"]; exists && raw != nil {
+			params, ok := raw.(map[string]any)
+			if !ok {
+				return "短片画布格式无效。"
+			}
+			if rawDuration, exists := params["duration"]; exists && rawDuration != nil {
+				duration, ok := rawDuration.(float64)
+				if !ok || duration != math.Trunc(duration) || duration < 1 || duration > 600 {
+					return "短片画布格式无效。"
+				}
+			}
+		}
+	}
+	linked := map[string]bool{}
+	edgeIDs := map[string]bool{}
+	for _, item := range edges {
+		edge, ok := item.(map[string]any)
+		if !ok {
+			return "短片画布格式无效。"
+		}
+		if rawID, exists := edge["id"]; exists && rawID != nil {
+			id, ok := rawID.(string)
+			if !ok || !recordIDRE.MatchString(id) || edgeIDs[id] {
+				return "短片画布格式无效。"
+			}
+			edgeIDs[id] = true
+		}
+		from, _ := edge["from"].(string)
+		to, _ := edge["to"].(string)
+		if from == "" || to == "" || from == to || !ids[from] || !ids[to] {
+			return "短片画布格式无效。"
+		}
+		key := from + "\x00" + to
+		if linked[key] {
+			return "短片画布格式无效。"
+		}
+		linked[key] = true
+	}
+	return ""
+}
+
+func filmCoord(value any, min, max float64) bool {
+	number, ok := value.(float64)
+	return ok && number >= min && number <= max
+}
+
+func optionalFilmMedia(value any) bool {
+	if value == nil {
+		return true
+	}
+	text, ok := value.(string)
+	if !ok || text == "" || len(text) > 2000 {
+		return false
+	}
+	if filmMediaHandle.MatchString(text) {
+		return true
+	}
+	lower := strings.ToLower(text)
+	if !strings.HasPrefix(lower, "https://") && !strings.HasPrefix(lower, "http://") {
+		return false
+	}
+	return !strings.ContainsAny(text, " \t\r\n?#")
 }
 
 func (s *Server) recordSecrets() []string {

@@ -5,7 +5,7 @@
         <button type="button" class="workflow-back" :disabled="loading" @click="backToList"><ChevronLeft :size="20" />{{ t('返回列表') }}</button>
         <h2>{{ current.title }}</h2>
         <div class="wf-project-meta">
-          <p class="workflow-stage">{{ STAGE_LABELS[current.stage] }}</p>
+          <p class="workflow-stage">{{ projectKind(current) }}</p>
           <span role="status">{{ saveState === 'saving' ? t('保存中…') : saveState === 'failed' ? t('保存失败') : t('已自动保存') }}</span>
           <button v-if="saveState === 'failed'" type="button" class="wf-small-button" @click="retrySave">{{ t('重试保存') }}</button>
         </div>
@@ -21,11 +21,10 @@
       <form class="wf-create-project" @submit.prevent="createProject">
         <div class="wf-create-icon"><Film :size="28" /></div>
         <h3>{{ t('开始一个新故事') }}</h3>
-        <p>{{ t('写下一句话创意，交给 AI 构思，或自己动手搭建分镜。') }}</p>
-        <label for="workflow-idea">{{ t('故事创意') }}</label>
-        <textarea id="workflow-idea" v-model="newIdea" rows="3" required :placeholder="t('例如：一个穿黄色雨衣的女孩，在雨后的老街找到一封来自未来的信…')" />
+        <p>{{ t('写下一句话作为短片名称，打开一块空白画布，自己连图片、视频和文本。') }}</p>
+        <label for="workflow-idea">{{ t('短片名称') }}</label>
+        <textarea id="workflow-idea" v-model="newIdea" rows="2" required :placeholder="t('例如：雨后老街的换装短片')" />
         <div class="wf-create-footer">
-          <label>{{ t('目标时长') }}<Select :model-value="String(newDuration)" :aria-label="t('目标时长')" :options="[15, 30, 60, 90].map(seconds => ({ value: String(seconds), label: t('{seconds} 秒', { seconds }) }))" @update:model-value="newDuration = Number($event)" /></label>
           <button type="submit" class="workflow-action-primary" :disabled="!newIdea.trim()"><Plus :size="17" />{{ t('创建短片') }}</button>
         </div>
       </form>
@@ -35,7 +34,7 @@
         <div v-for="project in projects" :key="project.id" class="workflow-project-card">
           <div class="workflow-project-info">
             <h4>{{ project.title }}</h4>
-            <p>{{ STAGE_LABELS[project.stage] }}</p>
+            <p>{{ projectKind(project) }}</p>
             <span class="workflow-project-time">{{ new Date(project.updatedAt).toLocaleString(intlLocale()) }}</span>
           </div>
           <div class="workflow-project-actions">
@@ -52,32 +51,34 @@
       <button type="button" class="workflow-cancel" @click="cancel">{{ t('取消') }}</button>
     </div>
 
-    <div v-else class="workflow-content">
-      <WorkflowBoard :key="current.id" :project="current" @change="saveBoard" />
+    <FilmCanvas v-else-if="isFilmCanvas(current)" :project="current" :video-mode="videoMode" @change="saveBoard" />
 
-      <div v-if="current.stage === 'init'" class="workflow-stage-init">
+    <div v-else-if="legacy" class="workflow-content">
+      <WorkflowBoard :key="legacy.id" :project="legacy" @change="saveBoard" />
+
+      <div v-if="legacy.stage === 'init'" class="workflow-stage-init">
         <h3>{{ t('创意') }}</h3>
-        <p>{{ current.idea }}</p>
-        <p>{{ t('目标时长：{seconds} 秒', { seconds: current.targetLength ?? '' }) }}</p>
+        <p>{{ legacy.idea }}</p>
+        <p>{{ t('目标时长：{seconds} 秒', { seconds: legacy.targetLength ?? '' }) }}</p>
         <button type="button" class="workflow-action-primary" @click="generateScript">{{ t('开始创作 - 生成脚本') }}</button>
       </div>
 
-      <div v-else-if="current.stage === 'script' && current.script && current.styleBible" class="workflow-stage-script">
+      <div v-else-if="legacy.stage === 'script' && legacy.script && legacy.styleBible" class="workflow-stage-script">
         <h3>{{ t('脚本') }}</h3>
-        <div class="workflow-script-content"><p>{{ current.script }}</p></div>
+        <div class="workflow-script-content"><p>{{ legacy.script }}</p></div>
         <h3>{{ t('风格圣经') }}</h3>
         <div class="workflow-style-bible">
-          <div><strong>{{ t('角色外观：') }}</strong>{{ current.styleBible.appearance }}</div>
-          <div><strong>{{ t('服装：') }}</strong>{{ current.styleBible.wardrobe }}</div>
-          <div><strong>{{ t('美术风格：') }}</strong>{{ current.styleBible.artStyle }}</div>
-          <div><strong>{{ t('色调：') }}</strong>{{ current.styleBible.palette }}</div>
+          <div><strong>{{ t('角色外观：') }}</strong>{{ legacy.styleBible.appearance }}</div>
+          <div><strong>{{ t('服装：') }}</strong>{{ legacy.styleBible.wardrobe }}</div>
+          <div><strong>{{ t('美术风格：') }}</strong>{{ legacy.styleBible.artStyle }}</div>
+          <div><strong>{{ t('色调：') }}</strong>{{ legacy.styleBible.palette }}</div>
         </div>
         <button type="button" class="workflow-action-primary" @click="generateShotList">{{ t('下一步 - 生成分镜') }}</button>
       </div>
 
       <WorkflowStages
         v-else
-        :current="current"
+        :current="legacy"
         :pending="pending"
         :video-mode="videoMode"
         :account="account"
@@ -104,10 +105,11 @@ import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { ChevronLeft, Film, Plus, Trash2 } from 'lucide-vue-next';
 import WorkflowBoard from './WorkflowBoard.vue';
 import WorkflowStages from './WorkflowStages.vue';
-import Select from './ui/Select.vue';
+import FilmCanvas from './FilmCanvas.vue';
 import { base64Blob, generateAudio, generateImage, generateVideo, mediaOutputs, publicServiceError, request, safeMediaURL, videoContent } from '../lib/api';
 import { getAll, put, remove } from '../lib/storage';
-import { calculateTotalDuration, countPendingGenerations, createWorkflowProject, parseRetryAfter, planContinuousShots, validateShotList, type Shot, type VideoWorkflowProject, type WorkflowStage } from '../lib/videoWorkflow';
+import { calculateTotalDuration, countPendingGenerations, parseRetryAfter, planContinuousShots, validateShotList, type Shot, type VideoWorkflowProject, type WorkflowStage } from '../lib/videoWorkflow';
+import { createFilmProject, isFilmCanvas, settleFilmProject, type FilmCanvasProject } from '../lib/filmCanvas';
 import { OMNI_MAX_EXTEND_DURATION } from '../lib/video';
 import { assembleWorkflowVideo, exportWorkflowSRT } from '../lib/workflowAssemble';
 import { intlLocale, t } from '../lib/i18n';
@@ -121,24 +123,32 @@ const STAGE_LABELS: Record<WorkflowStage, string> = {
   init: t('创意输入'), script: t('编剧'), shotlist: t('分镜'), keyframes: t('关键帧'),
   videos: t('视频生成'), music: t('配乐'), assembly: t('合成'), complete: t('完成'),
 };
-const projects = ref<VideoWorkflowProject[]>([]);
-const current = ref<VideoWorkflowProject | null>(null);
+type StudioProject = VideoWorkflowProject | FilmCanvasProject;
+const projects = ref<StudioProject[]>([]);
+const current = ref<StudioProject | null>(null);
 const loading = ref(false);
 const loadingMessage = ref('');
 const newIdea = ref('');
-const newDuration = ref(30);
 const saveState = ref<'saved' | 'saving' | 'failed'>('saved');
 const videoMode = computed(() => status.value.videoMode === 'task' ? 'task' : 'chat');
-const pending = computed(() => countPendingGenerations(current.value?.shots || []));
+function legacyProject(project: StudioProject | null): VideoWorkflowProject | null {
+  return project && !isFilmCanvas(project) ? project : null;
+}
+function projectKind(project: StudioProject | null): string {
+  if (!project) return '';
+  return isFilmCanvas(project) ? t('画布') : STAGE_LABELS[project.stage];
+}
+const legacy = computed(() => legacyProject(current.value));
+const pending = computed(() => countPendingGenerations(legacyProject(current.value)?.shots || []));
 const continuousGenerations = computed(() => {
-  const project = current.value;
+  const project = legacyProject(current.value);
   if (!project?.shots || !project.useContinuousShot || videoMode.value !== 'task') return 0;
   const shotsToGenerate = project.shots.filter(shot => !shot.videoStatus || shot.videoStatus === 'failed');
   if (!shotsToGenerate.length) return 0;
   return planContinuousShots(shotsToGenerate, OMNI_MAX_EXTEND_DURATION).totalGenerations;
 });
-const completedVideoShots = computed(() => (current.value?.shots || []).filter(shot => shot.videoBlob && shot.videoStatus === 'completed'));
-const canGenerateKeyframes = computed(() => Boolean(current.value?.shots?.length) && !current.value!.shots!.some(shot => !shot.sceneDescription.trim()));
+const completedVideoShots = computed(() => (legacyProject(current.value)?.shots || []).filter(shot => shot.videoBlob && shot.videoStatus === 'completed'));
+const canGenerateKeyframes = computed(() => Boolean(legacyProject(current.value)?.shots?.length) && !legacyProject(current.value)!.shots!.some(shot => !shot.sceneDescription.trim()));
 let abortController: AbortController | null = null;
 let saveVersion = 0;
 const mediaUrls: string[] = [];
@@ -169,7 +179,7 @@ function hydrateProject(project: VideoWorkflowProject): VideoWorkflowProject {
   };
 }
 
-async function saveProject(project: VideoWorkflowProject): Promise<VideoWorkflowProject> {
+async function saveProject(project: StudioProject): Promise<StudioProject> {
   const updated = { ...project, updatedAt: Date.now() };
   const version = ++saveVersion;
   saveState.value = 'saving';
@@ -187,7 +197,7 @@ async function saveProject(project: VideoWorkflowProject): Promise<VideoWorkflow
     throw error;
   }
 }
-function saveBoard(project: VideoWorkflowProject) {
+function saveBoard(project: StudioProject) {
   if (!current.value) return;
   void saveProject(project).catch(() => {});
 }
@@ -197,19 +207,19 @@ function retrySave() {
 function createProject() {
   const idea = newIdea.value.trim();
   if (!idea) return;
-  const project = createWorkflowProject(idea, newDuration.value);
+  const project = createFilmProject(idea);
   newIdea.value = '';
   void saveProject(project).catch(() => {});
 }
-async function openProject(project: VideoWorkflowProject) {
-  current.value = project;
+async function openProject(project: StudioProject) {
+  current.value = isFilmCanvas(project) ? settleFilmProject(project) : project;
   saveState.value = 'saved';
 }
 function backToList() {
   if (loading.value) return;
   current.value = null;
 }
-async function deleteProject(project: VideoWorkflowProject) {
+async function deleteProject(project: StudioProject) {
   if (!await confirmAction(t('删除短片项目'), t('项目“{title}”和其中的镜头素材会一起删除。', { title: project.title }), t('删除'), true)) return;
   try {
     await remove('workflows', project.id);
@@ -253,8 +263,8 @@ function cancel() {
 }
 
 async function generateScript() {
-  if (!current.value) return;
-  const project = current.value;
+  const project = legacyProject(current.value);
+  if (!project) return;
   beginLoading(t('编剧正在创作脚本和风格圣经...'));
   try {
     const response = await request('chat/completions', {
@@ -278,7 +288,7 @@ async function generateScript() {
 }
 
 async function generateShotList() {
-  const project = current.value;
+  const project = legacyProject(current.value);
   if (!project?.script || !project.styleBible) return;
   beginLoading(t('导演正在规划分镜...'));
   try {
@@ -303,7 +313,7 @@ async function generateShotList() {
 }
 
 async function generateKeyframes(regenerateShotId?: string) {
-  const project = current.value;
+  const project = legacyProject(current.value);
   if (!project?.shots || !project.styleBible) return;
   const targets = regenerateShotId
     ? project.shots.filter(shot => shot.id === regenerateShotId)
@@ -380,7 +390,7 @@ async function generateOneVideo(shot: Shot, project: VideoWorkflowProject, exten
 }
 
 async function generateVideos(regenerateShotId?: string) {
-  const project = current.value;
+  const project = legacyProject(current.value);
   if (!project?.shots || !project.styleBible) return;
   const targets = regenerateShotId
     ? project.shots.filter(shot => shot.id === regenerateShotId)
@@ -444,7 +454,7 @@ function retryMessage(error: any) {
 }
 
 async function generateMusicTrack() {
-  const project = current.value;
+  const project = legacyProject(current.value);
   if (!project?.script || !project.styleBible || !project.shots) return;
   beginLoading(t('作曲中...'));
   try {
@@ -469,7 +479,7 @@ async function generateMusicTrack() {
 }
 
 async function assembleFinal(includeSubtitles: boolean) {
-  const project = current.value;
+  const project = legacyProject(current.value);
   if (!project?.shots) return;
   if (!completedVideoShots.value.length) { notify(t('没有可用的视频镜头')); return; }
   beginLoading(t('准备合成...'));
@@ -491,34 +501,40 @@ async function assembleFinal(includeSubtitles: boolean) {
 }
 
 function toggleContinuous(event: Event) {
-  if (!current.value) return;
-  saveBoard({ ...current.value, useContinuousShot: (event.target as HTMLInputElement).checked });
+  const project = legacyProject(current.value);
+  if (!project) return;
+  saveBoard({ ...project, useContinuousShot: (event.target as HTMLInputElement).checked });
 }
 function playShot(shot: Shot) {
-  if (!shot.videoUrl || !current.value) return;
-  play({ id: `wf-${current.value.id}-${shot.id}`, kind: 'video', src: shot.videoUrl, title: t('镜头 {number} · {title}', { number: shot.number, title: current.value.title }) });
+  const project = legacyProject(current.value);
+  if (!shot.videoUrl || !project) return;
+  play({ id: `wf-${project.id}-${shot.id}`, kind: 'video', src: shot.videoUrl, title: t('镜头 {number} · {title}', { number: shot.number, title: project.title }) });
 }
 function playMusic() {
-  if (!current.value?.musicUrl) return;
-  play({ id: `wf-music-${current.value.id}`, kind: 'audio', src: current.value.musicUrl, title: t('背景音乐 · {title}', { title: current.value.title }) });
+  const project = legacyProject(current.value);
+  if (!project?.musicUrl) return;
+  play({ id: `wf-music-${project.id}`, kind: 'audio', src: project.musicUrl, title: t('背景音乐 · {title}', { title: project.title }) });
 }
 function playFinal() {
-  if (!current.value?.finalVideoUrl) return;
-  play({ id: `wf-final-${current.value.id}`, kind: 'video', src: current.value.finalVideoUrl, title: t('成片 · {title}', { title: current.value.title }) });
+  const project = legacyProject(current.value);
+  if (!project?.finalVideoUrl) return;
+  play({ id: `wf-final-${project.id}`, kind: 'video', src: project.finalVideoUrl, title: t('成片 · {title}', { title: project.title }) });
 }
 function downloadFinal() {
-  if (!current.value?.finalVideoBlob) return;
-  const extension = current.value.finalVideoBlob.type.includes('mp4') ? 'mp4' : 'webm';
-  downloadBlob(current.value.finalVideoBlob, `${current.value.title}.${extension}`);
+  const project = legacyProject(current.value);
+  if (!project?.finalVideoBlob) return;
+  const extension = project.finalVideoBlob.type.includes('mp4') ? 'mp4' : 'webm';
+  downloadBlob(project.finalVideoBlob, `${project.title}.${extension}`);
 }
 function exportSRT() {
-  if (current.value?.shots) exportWorkflowSRT(current.value.shots, current.value.title);
+  const project = legacyProject(current.value);
+  if (project?.shots) exportWorkflowSRT(project.shots, project.title);
 }
 
 onMounted(async () => {
   try {
-    const records = await getAll<VideoWorkflowProject>('workflows');
-    projects.value = (records || []).filter(Boolean).map(hydrateProject);
+    const records = await getAll<StudioProject>('workflows');
+    projects.value = (records || []).filter(Boolean).map(project => isFilmCanvas(project) ? settleFilmProject(project) : hydrateProject(project));
   } catch { notify(t('短片项目读取失败，请刷新页面重试。')); }
 });
 onBeforeUnmount(() => {
