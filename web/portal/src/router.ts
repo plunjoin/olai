@@ -1,5 +1,6 @@
 import { createMemoryHistory, createRouter, createWebHistory, type RouterHistory } from 'vue-router';
 import GalleryPage from './pages/GalleryPage.vue';
+import { loadStatus } from './lib/status';
 import DownloadPage from './pages/DownloadPage.vue';
 import SetupPage from './pages/SetupPage.vue';
 import LoginPage from './pages/LoginPage.vue';
@@ -26,6 +27,10 @@ const routes = [
   { path: '/gallery', name: 'gallery', component: GalleryPage },
   { path: '/library', name: 'library', component: StudioPage, props: { view: 'library' } },
   { path: '/workflow', name: 'workflow', component: StudioPage, props: { view: 'workflow' } },
+  {
+    path: '/canvas', name: 'canvas', component: StudioPage, props: { view: 'canvas' },
+    beforeEnter: async () => (await loadStatus()).ecommerceCanvas || { name: 'chat', replace: true },
+  },
   // Admin lives in its own SPA (web/admin); portal only knows the public app.
   { path: '/:pathMatch(.*)*', name: 'fallback', component: NotFoundPage },
 ];

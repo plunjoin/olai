@@ -44,6 +44,10 @@
 .workspace-redesign .main-shell { margin-left: var(--sidebar-total); width: calc(100% - var(--sidebar-total)); background: #fff; min-height: 100dvh; position: relative; }
 .workspace-redesign .sidebar.collapsed ~ .main-shell { margin-left: var(--sidebar-rail); width: calc(100% - var(--sidebar-rail)); }
 .workspace-redesign .main-shell.chat-main { height: 100dvh; }
+@media (min-width: 769px) {
+  /* Vue Flow restores pan and zoom against the final width, not sidebar animation frames. */
+  .workspace-redesign.canvas-workspace > :is(.sidebar, .main-shell) { transition: none; }
+}
 .workspace-menu-toggle { display: none; position: absolute; left: 16px; top: 16px; z-index: 20; }
 .workspace-redesign .sidebar.open ~ .main-shell .workspace-menu-toggle { display: none; }
 @media (min-width: 769px) { .workspace-redesign .sidebar.collapsed ~ .main-shell .workspace-menu-toggle { display: flex; } }

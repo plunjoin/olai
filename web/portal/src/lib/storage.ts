@@ -4,19 +4,22 @@ import { DEFAULT_SETTINGS, type Asset, type Conversation, type Settings } from '
 import { accountRequest, type AccountState } from './account';
 import type { VideoWorkflowProject } from './videoWorkflow';
 import { scrubRecordPrivacy } from './recordPrivacy';
-import { hydrateWorkflowMedia, persistRecordMedia } from './mediaStorage';
+import { blobFromDataURL, hydrateWorkflowMedia, persistRecordMedia } from './mediaStorage';
+import { canvasRepository } from './canvasStorage';
 
 let database: Promise<IDBPDatabase> | undefined;
 export let storageMode: 'indexeddb' | 'localstorage' | 'cloud' = 'indexeddb';
 let accountId: string | null = null;
 let ossStorage = false;
 let shortFilm: boolean | undefined;
+let ecommerceCanvas = false;
 const pending = new Map<string, Promise<void>>();
 export async function initializeStorage(): Promise<AccountState> {
   const state = await accountRequest('me');
   accountId = state.user?.id || null;
   ossStorage = state.mediaStorage === 'oss';
   shortFilm = state.shortFilm;
+  ecommerceCanvas = state.ecommerceCanvas === true;
   storageMode = accountId ? 'cloud' : 'indexeddb';
   return state;
 }
@@ -66,14 +69,20 @@ async function db() {
     if (!accountId) storageMode = 'localstorage';
     return null;
   }
-  database ??= openWithTimeout('olai', 2, {
+  database ??= openWithTimeout('olai', 4, {
     upgrade(db, oldVersion) {
       if (!db.objectStoreNames.contains('conversations')) db.createObjectStore('conversations', { keyPath: 'id' });
       if (!db.objectStoreNames.contains('assets')) db.createObjectStore('assets', { keyPath: 'id' });
       if (oldVersion < 2 && !db.objectStoreNames.contains('workflows')) {
         db.createObjectStore('workflows', { keyPath: 'id' });
       }
-    }
+      if (oldVersion < 3) db.createObjectStore('canvases', { keyPath: 'id' });
+      if (oldVersion < 4) db.createObjectStore('canvasMedia');
+    },
+    blocking() {
+      void database?.then(connection => connection.close());
+      database = undefined;
+    },
   });
   try {
     const databaseInstance = await database;
@@ -96,10 +105,13 @@ async function db() {
     } catch { /* Migration is best-effort */ }
     return databaseInstance;
   } catch {
+    database = undefined; // A blocked upgrade can succeed on an explicit retry.
     if (!accountId) storageMode = 'localstorage';
     return null;
   }
 }
+export const canvases = canvasRepository({ db, enqueue, cloudRequest, usesOSS: () => ossStorage, encodeBlob });
+
 async function encodeBlob(blob: Blob): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader(); reader.onload = () => resolve(String(reader.result));
@@ -197,13 +209,17 @@ async function recordBody(value: Conversation | Asset | VideoWorkflowProject | L
   if (new Blob([body]).size > MAX_RECORD_BYTES) throw new Error(t('记录包含媒体编码后超过 64 MB 的上限，请先下载备份。'));
   return body;
 }
-export type GuestSyncReport = { synced: { conversations: string[]; assets: string[]; workflows: string[] }; failures: string[] };
+export interface GuestSyncReport {
+  synced: { conversations: string[]; assets: string[]; workflows: string[]; canvases: string[] };
+  failures: string[];
+  deviceOnly: boolean;
+}
 let guestSync: Promise<GuestSyncReport> | undefined;
 export function syncGuestRecords(userId: string): Promise<GuestSyncReport> {
   // Serialize imports within a page. Server-side insert-if-absent also makes
   // retries and concurrent tabs safe without overwriting existing cloud edits.
   const importRecords = async () => {
-    const report: GuestSyncReport = { synced: { conversations: [], assets: [], workflows: [] }, failures: [] };
+    const report: GuestSyncReport = { synced: { conversations: [], assets: [], workflows: [], canvases: [] }, failures: [], deviceOnly: false };
     await flushStorage();
     for (const store of ['conversations', 'assets', 'workflows'] as const) {
       if (store === 'workflows' && shortFilm === false) continue;
@@ -232,6 +248,13 @@ export function syncGuestRecords(userId: string): Promise<GuestSyncReport> {
         }
       }
     }
+    if (ecommerceCanvas) {
+      try {
+        report.deviceOnly = await canvases.importGuest(userId, report.synced.canvases, report.failures);
+      } catch (error) {
+        report.failures.push(t('游客画布同步未完成，本机内容已保留。{detail}', { detail: error instanceof Error ? error.message : t('请重试。') }));
+      }
+    }
     return report;
   };
   const sync = (guestSync || Promise.resolve()).catch(() => {}).then(async () => {
@@ -247,7 +270,7 @@ export async function getAll<T>(store: 'conversations' | 'assets' | 'workflows')
     const { records: rawRecords } = await cloudRequest(store);
     const records = scrubRecordPrivacy(rawRecords);
     if (store === 'assets') for (const row of records) if (row.blobData) {
-      row.blob = await (await fetch(row.blobData)).blob(); delete row.blobData;
+      row.blob = blobFromDataURL(row.blobData); delete row.blobData;
     }
     if (store === 'workflows') for (const row of records) {
       // Restore blobs from blobData for workflow shots and media
@@ -276,8 +299,8 @@ export async function getAll<T>(store: 'conversations' | 'assets' | 'workflows')
     return records;
   }
   const rows = (await localRecords(store)).filter(row => !row.linkedAccountId);
-  if (store === 'assets') for (const row of rows) if ('kind' in row && row.blobData) {
-    row.blob = await (await fetch(row.blobData)).blob(); delete row.blobData;
+  if (store === 'assets') for (const row of rows) if ('kind' in row && !('messages' in row) && row.blobData) {
+    row.blob = blobFromDataURL(row.blobData); delete row.blobData;
   }
   if (store === 'workflows') for (const row of rows as any[]) {
     if (row.shots) {
@@ -318,17 +341,17 @@ function plainValue<T>(value: T): T {
   return result as T;
 }
 
-export function put(store: 'conversations' | 'assets' | 'workflows', value: Conversation | Asset | VideoWorkflowProject) {
+export function put(store: 'conversations' | 'assets' | 'workflows', value: Conversation | Asset | VideoWorkflowProject, owner = accountId) {
   const snapshot = scrubRecordPrivacy(plainValue({ ...value }));
-  return enqueue(accountId ? `${store}:${value.id}` : `local:${store}`, () => writeRecord(store, snapshot));
+  return enqueue(owner ? `${store}:${value.id}` : `local:${store}`, () => writeRecord(store, snapshot, owner));
 }
-async function writeRecord(store: 'conversations' | 'assets' | 'workflows', value: Conversation | Asset | VideoWorkflowProject) {
+async function writeRecord(store: 'conversations' | 'assets' | 'workflows', value: Conversation | Asset | VideoWorkflowProject, owner: string | null) {
   purgeLegacySettings();
   value = scrubRecordPrivacy(value);
-  if (accountId) {
-    // Capture each snapshot now and encode inside its queue so older, slower
-    // media writes cannot overwrite newer metadata or race deletion.
-    await cloudRequest(store, { method: 'PUT', body: await recordBody(value) });
+  if (owner) {
+    // Bind the queued snapshot and its media to the account that started the write.
+    const result = await cloudRequest(store, { method: 'PUT', body: await recordBody(value, owner) }, undefined, owner);
+    if (!result?.ok) throw new Error(t('云端保存失败。'));
     return;
   }
   // Keep a recoverable local snapshot first. Upload failures must never destroy

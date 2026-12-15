@@ -2,6 +2,7 @@ package server
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"regexp"
 	"strconv"
@@ -37,10 +38,14 @@ var workflowStages = map[string]bool{
 }
 
 func (s *Server) allowedStores() []string {
+	stores := []string{"conversations", "assets"}
 	if s.Settings.Get("AI_SHORT_FILM") == "true" {
-		return []string{"conversations", "assets", "workflows"}
+		stores = append(stores, "workflows")
 	}
-	return []string{"conversations", "assets"}
+	if s.Settings.Get("AI_ECOMMERCE_CANVAS") == "true" {
+		stores = append(stores, "canvases")
+	}
+	return stores
 }
 
 func storeAllowed(stores []string, name string) bool {
@@ -59,6 +64,9 @@ func recordError(value map[string]any, storeName string) string {
 	}
 	if _, ok := value["createdAt"].(float64); !ok {
 		return "记录缺少有效的创建时间。"
+	}
+	if storeName == "canvases" {
+		return canvasRecordError(value)
 	}
 	if storeName == "workflows" {
 		title, ok := value["title"].(string)
@@ -211,6 +219,22 @@ func (s *Server) scrubRecord(value any) any {
 	return scrubRecordPrivacy(value, func(text string) string { return ai.RedactText(text, secrets) })
 }
 
+func (s *Server) scrubStoredRecord(value any, storeName string) (any, string) {
+	if storeName != "canvases" {
+		return s.scrubRecord(value), ""
+	}
+	// Validate the original keys before privacy scrubbing can drop any. Only
+	// the title and nodes carry text; edge endpoints and layout keys are IDs,
+	// even when they look like a model name or a private field such as "key".
+	project, _ := value.(map[string]any)
+	if message := recordError(project, storeName); message != "" {
+		return nil, message
+	}
+	content := s.scrubRecord(map[string]any{"title": project["title"], "nodes": project["nodes"]}).(map[string]any)
+	project["title"], project["nodes"] = content["title"], content["nodes"]
+	return project, ""
+}
+
 func (s *Server) handleRecords(w http.ResponseWriter, r *http.Request) {
 	storeName := r.PathValue("store")
 	if !storeAllowed(s.allowedStores(), storeName) {
@@ -255,7 +279,8 @@ func (s *Server) handleRecords(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		var identity media.Identity
-		if s.ossEnabled() {
+		legacyMedia := storeName != "canvases" && s.ossEnabled()
+		if legacyMedia {
 			value, err := s.Media.Identify(ctx, w, r)
 			if err != nil {
 				writeError(w, http.StatusServiceUnavailable, "云端记录暂时无法读取或保存，请稍后重试。")
@@ -270,8 +295,12 @@ func (s *Server) handleRecords(w http.ResponseWriter, r *http.Request) {
 				writeError(w, http.StatusServiceUnavailable, "云端记录暂时无法读取或保存，请稍后重试。")
 				return
 			}
-			value = s.scrubRecord(value)
-			if s.ossEnabled() {
+			value, message := s.scrubStoredRecord(value, storeName)
+			if message != "" {
+				writeError(w, http.StatusServiceUnavailable, "云端记录暂时无法读取或保存，请稍后重试。")
+				return
+			}
+			if legacyMedia {
 				value = s.Media.PublicRecordMedia(value, identity)
 			}
 			if storeName == "assets" {
@@ -286,6 +315,11 @@ func (s *Server) handleRecords(w http.ResponseWriter, r *http.Request) {
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"records": output})
 	case http.MethodPost:
+		if storeName == "canvases" {
+			w.Header().Set("Allow", "GET, PUT, DELETE")
+			writeError(w, http.StatusMethodNotAllowed, "画布不支持旧版附件迁移。")
+			return
+		}
 		s.migrateRecords(w, r, user, storeName)
 	case http.MethodPut:
 		s.saveRecord(w, r, user, storeName)
@@ -474,9 +508,14 @@ func workRecordTitle(value map[string]any) string {
 
 func (s *Server) saveRecord(w http.ResponseWriter, r *http.Request, user *store.SessionUser, storeName string) {
 	ctx := r.Context()
-	data, ok := readBody(r, maxRecordBytes)
+	isCanvas := storeName == "canvases"
+	limit, tooLarge := int64(maxRecordBytes), "单条云端记录不能超过 64 MB，请下载较大的作品备份。"
+	if isCanvas {
+		limit, tooLarge = maxCanvasRecordBytes, "单个画布不能超过 2 MiB。"
+	}
+	data, ok := readBody(r, limit)
 	if !ok {
-		writeError(w, http.StatusRequestEntityTooLarge, "单条云端记录不能超过 64 MB，请下载较大的作品备份。")
+		writeError(w, http.StatusRequestEntityTooLarge, tooLarge)
 		return
 	}
 	var value any
@@ -488,20 +527,33 @@ func (s *Server) saveRecord(w http.ResponseWriter, r *http.Request, user *store.
 		writeError(w, http.StatusBadRequest, "记录需要是 JSON 对象。")
 		return
 	}
-	scrubbed := s.scrubRecord(value)
+	scrubbed, message := s.scrubStoredRecord(value, storeName)
+	if message != "" {
+		writeError(w, http.StatusBadRequest, message)
+		return
+	}
 	recordMap, _ := scrubbed.(map[string]any)
 	if message := recordError(recordMap, storeName); message != "" {
 		writeError(w, http.StatusBadRequest, message)
 		return
 	}
-	if s.ossEnabled() {
-		key := httpx.Hash(user.ID + ":" + storeName + ":" + recordMap["id"].(string))
-		if r.URL.Query().Get("import") == "guest" {
-			if existing, err := s.DB.RecordByKey(ctx, key); err == nil && existing.UserID == user.ID && existing.Store == storeName {
-				writeJSON(w, http.StatusOK, map[string]any{"ok": true, "existing": true})
-				return
-			}
+	id := recordMap["id"].(string)
+	key := httpx.Hash(user.ID + ":" + storeName + ":" + id)
+	importing := r.URL.Query().Get("import") == "guest"
+	legacyMedia := !isCanvas && s.ossEnabled()
+	if importing && (isCanvas || legacyMedia) {
+		// Never claim guest images for a project that already exists.
+		existing, err := s.DB.RecordByKey(ctx, key)
+		if err == nil && existing.UserID == user.ID && existing.Store == storeName {
+			writeJSON(w, http.StatusOK, map[string]any{"ok": true, "existing": true})
+			return
 		}
+		if err != nil && !errors.Is(err, store.ErrNotFound) {
+			writeError(w, http.StatusServiceUnavailable, "云端记录暂时无法读取或保存，请稍后重试。")
+			return
+		}
+	}
+	if legacyMedia {
 		identity, err := s.Media.Identify(ctx, w, r)
 		if err != nil {
 			writeError(w, http.StatusServiceUnavailable, "云端记录暂时无法读取或保存，请稍后重试。")
@@ -524,8 +576,10 @@ func (s *Server) saveRecord(w http.ResponseWriter, r *http.Request, user *store.
 		writeError(w, http.StatusBadRequest, "记录格式无效。")
 		return
 	}
-	id, _ := recordMap["id"].(string)
-	key := httpx.Hash(user.ID + ":" + storeName + ":" + id)
+	if isCanvas && len(serialized) > maxCanvasRecordBytes {
+		writeError(w, http.StatusRequestEntityTooLarge, tooLarge)
+		return
+	}
 	now := time.Now().UnixMilli()
 	// The public feed orders by the client-side creation time. It is validated
 	// as a number above; clamp the future (before converting, so an
@@ -536,6 +590,12 @@ func (s *Server) saveRecord(w http.ResponseWriter, r *http.Request, user *store.
 		createdAt = int64(created)
 	}
 	record := store.StudioRecord{Key: key, UserID: user.ID, Store: storeName, RecordID: id, CreatedAt: createdAt, UpdatedAt: now}
+	if isCanvas {
+		if !s.checkCanvasMedia(w, r, user.ID, recordMap, importing) {
+			return
+		}
+		record.CreateVisibility = "private"
+	}
 	if storeName == "assets" {
 		// Visibility is server state that changes only through
 		// PUT /api/records/{store}/{id}/visibility. A full-record save may pick
@@ -562,7 +622,7 @@ func (s *Server) saveRecord(w http.ResponseWriter, r *http.Request, user *store.
 		chunks[i].ID = key + ":" + strconv.Itoa(chunks[i].ChunkIndex)
 		chunks[i].RecordKey = key
 	}
-	if r.URL.Query().Get("import") == "guest" {
+	if importing {
 		guestOwner := ""
 		if storeName == "assets" {
 			if kind, _ := recordMap["kind"].(string); kind == "video" {
@@ -574,8 +634,13 @@ func (s *Server) saveRecord(w http.ResponseWriter, r *http.Request, user *store.
 			}
 		}
 		remoteID, _ := recordMap["remoteId"].(string)
-		if _, err := s.DB.InsertRecordIfAbsent(ctx, record, chunks, guestOwner, "user:"+user.ID, remoteID); err != nil {
+		inserted, err := s.DB.InsertRecordIfAbsent(ctx, record, chunks, guestOwner, "user:"+user.ID, remoteID)
+		if err != nil {
 			writeError(w, http.StatusServiceUnavailable, "云端记录暂时无法读取或保存，请稍后重试。")
+			return
+		}
+		if isCanvas && !inserted {
+			writeJSON(w, http.StatusOK, map[string]any{"ok": true, "existing": true})
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true})

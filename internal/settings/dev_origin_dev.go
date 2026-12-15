@@ -2,6 +2,14 @@
 
 package settings
 
+// UseLocalMedia prevents a dev preview from writing to the configured OSS
+// bucket, even if its isolated database was previously seeded with OSS enabled.
+func (m *Manager) UseLocalMedia() {
+	m.mu.Lock()
+	m.localMediaOnly = true
+	m.mu.Unlock()
+}
+
 // IgnoreSiteOrigin 让开发构建忽略数据库 / 环境变量里的 SITE_ORIGIN。
 //
 // 开发端口经常变化，而 SITE_ORIGIN 一旦在安装向导或后台保存就会写进 SQLite，

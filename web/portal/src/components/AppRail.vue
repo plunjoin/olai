@@ -49,16 +49,17 @@ import { profileDisplayName } from '../lib/profile';
 import type { Account } from '../lib/account';
 import { isNavigationActive, primaryNavigation, type NavigationItem, type NavigationKey } from '../lib/navigation';
 
-const props = withDefaults(defineProps<{ user?: Account | null; shortFilm?: boolean }>(), {
+const props = withDefaults(defineProps<{ user?: Account | null; shortFilm?: boolean; ecommerceCanvas?: boolean }>(), {
   user: null,
   shortFilm: false,
+  ecommerceCanvas: false,
 });
 const emit = defineEmits<{
   'account-click': [event: MouseEvent];
   navigate: [key: NavigationKey, event: MouseEvent];
 }>();
 const route = useRoute();
-const items = computed(() => primaryNavigation(props.shortFilm));
+const items = computed(() => primaryNavigation(props.shortFilm, props.ecommerceCanvas));
 const accountName = computed(() => props.user ? profileDisplayName(props.user) : t('访客'));
 const accountTarget = computed(() => props.user ? '/account' : '/login');
 const accountLabel = computed(() => props.user ? t('我的账号 · {name}', { name: accountName.value }) : t('登录 / 注册'));

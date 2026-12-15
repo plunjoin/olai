@@ -37,6 +37,9 @@ func attachDevServers(s *Server, portalRoot, adminRoot string) error {
 		log.Printf("[dev] 已忽略 SITE_ORIGIN=%s，同源校验改用请求 Host", origin)
 	}
 	s.Settings.IgnoreSiteOrigin()
+	if os.Getenv("OLAI_DEV_LOCAL_MEDIA") == "true" {
+		s.Settings.UseLocalMedia()
+	}
 
 	if s.dev != nil {
 		return nil
@@ -59,7 +62,10 @@ func attachDevServers(s *Server, portalRoot, adminRoot string) error {
 		return fmt.Errorf("dev: 无法解析 portal 目录 %s: %w", portalRoot, err)
 	}
 	webRoot := filepath.Dir(portalAbs)
+	// 与 wf.config.json 一致，避免把 Vitest 只用于缓存的 node_modules 当成依赖目录。
+	modules := dev.WithModulesDir(filepath.Join(webRoot, "wf_modules"))
 	portal, err := dev.NewDevServer(portalRoot,
+		modules,
 		dev.WithSSR(ssrEntry, devssr.Factory(2)),
 		dev.WithHTMLShell(renderDevShell),
 		// portal/admin 共用 web/shared。把 /@fs 的服务边界放宽到 web/，
@@ -78,6 +84,7 @@ func attachDevServers(s *Server, portalRoot, adminRoot string) error {
 		adminBase = "/admin"
 	}
 	admin, err := dev.NewDevServer(adminRoot,
+		modules,
 		dev.WithBasePath(adminBase),
 		dev.WithHTMLShell(renderDevShell),
 		dev.WithAliasRoot(webRoot),

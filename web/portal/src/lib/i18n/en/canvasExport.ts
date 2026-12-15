@@ -1,0 +1,18 @@
+export default {
+  '预览原图：{title}': 'Preview original: {title}',
+  '图片加载中…': 'Loading image…',
+  '图片加载失败': 'Could not load image',
+  '关闭图片预览': 'Close image preview',
+  '按原始尺寸查看': 'View at actual size',
+  '复制媒体 ID': 'Copy media ID',
+  '复制媒体链接': 'Copy media link',
+  '下载原图': 'Download original',
+  '图片下载失败，请重试。': 'Could not download the image. Try again.',
+  '导出图片': 'Export images',
+  '关闭图片导出': 'Close image export',
+  '没有可导出的图片。': 'No images to export.',
+  '打印 / 另存为 PDF': 'Print / Save as PDF',
+  '在打印窗口中选择“另存为 PDF”。': 'Choose “Save as PDF” in the print dialog.',
+  '请重试加载失败的图片，全部加载后才能打印。': 'Retry the failed images. All images must load before printing.',
+  '已加载 {done} / {total} 张图片': 'Images loaded: {done} / {total}',
+};

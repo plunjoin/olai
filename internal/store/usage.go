@@ -6,6 +6,16 @@ import (
 	"errors"
 )
 
+// Usage is an advisory snapshot. Only Reserve can grant a generation slot.
+func (d *DB) Usage(ctx context.Context, key string) (int, error) {
+	var count int
+	err := d.QueryRowContext(ctx, `SELECT count FROM daily_usage WHERE key = ?`, key).Scan(&count)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, nil
+	}
+	return count, err
+}
+
 // Reserve atomically takes one slot from a counter. It is used for daily
 // generation limits, per-minute rate limits and media traffic budgets.
 func (d *DB) Reserve(ctx context.Context, key string, limit int, expiresAt int64) (bool, error) {

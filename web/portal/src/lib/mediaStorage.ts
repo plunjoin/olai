@@ -39,7 +39,7 @@ export async function uploadMedia(blob: Blob, attachmentId: string, userId: stri
 /** Decode a data: URL without fetch. The page CSP is connect-src 'self', which
  * blocks fetch() of data: and blob: URLs, so a captured video cover would fail
  * before the completed asset was written. */
-function blobFromDataURL(source: string): Blob {
+export function blobFromDataURL(source: string): Blob {
   const comma = source.indexOf(',');
   if (comma < 0) throw new Error(t('本地媒体读取失败，原始数据仍保留在浏览器。'));
   const meta = source.slice(5, comma);
@@ -53,7 +53,7 @@ function blobFromDataURL(source: string): Blob {
   }
   return new Blob([decodeURIComponent(payload)], { type: mime });
 }
-async function persistSource(source: string, id: string, userId: string | null): Promise<string> {
+export async function persistSource(source: string, id: string, userId: string | null): Promise<string> {
   if (isStoredMedia(source)) return source;
   if (/^data:/i.test(source)) {
     return uploadMedia(blobFromDataURL(source), id, userId);

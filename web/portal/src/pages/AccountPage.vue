@@ -207,8 +207,9 @@ async function sync(userId: string) {
   syncNote.value = '';
   try {
     const report = await syncGuestRecords(userId);
+    if (account.value?.user?.id !== userId) return;
     failures.value = report.failures;
-    if (!report.failures.length) syncNote.value = t('本地数据与云端附件已同步。');
+    if (!report.failures.length) syncNote.value = report.deviceOnly ? t('画布项目已同步，部分图片仅保存在当前设备。') : t('本地数据与云端附件已同步。');
   } catch (failure) {
     failures.value = [failure instanceof Error ? failure.message : t('请重试。')];
   } finally {

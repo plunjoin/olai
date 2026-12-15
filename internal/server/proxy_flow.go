@@ -166,6 +166,14 @@ func (s *Server) proxyRequest(pc *proxyContext) bool {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return false
 	}
+	// A multi-scene run can outlive a login change in another tab. Bind
+	// each request to the same identity that confirmed the estimate.
+	if expected := r.Header.Get("X-Olai-User"); expected != "" {
+		if (user == nil && expected != "guest") || (user != nil && expected != user.ID) {
+			writeError(w, http.StatusConflict, "账号已切换，请重新加载。")
+			return false
+		}
+	}
 	pc.user = user
 	pc.peerIP = peerIP
 	pc.owner = "ip:" + httpx.Hash(peerIP)

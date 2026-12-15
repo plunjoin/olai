@@ -1,9 +1,9 @@
 import type { Component } from 'vue';
 import {
-  Bell, Compass, Film, Image as ImageIcon, LayoutGrid, MessageSquare, Music2, Video,
+  Bell, Compass, Film, Image as ImageIcon, LayoutGrid, MessageSquare, Music2, Video, Workflow,
 } from 'lucide-vue-next';
 
-export type NavigationKey = 'chat' | 'image' | 'video' | 'music' | 'gallery' | 'messages' | 'library' | 'workflow';
+export type NavigationKey = 'chat' | 'image' | 'video' | 'music' | 'gallery' | 'messages' | 'library' | 'workflow' | 'canvas';
 
 export interface NavigationItem {
   key: NavigationKey;
@@ -13,7 +13,7 @@ export interface NavigationItem {
 }
 
 /** One navigation order for the plaza, workspace rail and mobile drawer. */
-export function primaryNavigation(shortFilm = false): NavigationItem[] {
+export function primaryNavigation(shortFilm = false, ecommerceCanvas = false): NavigationItem[] {
   const items: NavigationItem[] = [
     { key: 'gallery', to: '/', label: '作品广场', icon: Compass },
     { key: 'messages', to: '/messages', label: '消息中心', icon: Bell },
@@ -24,6 +24,7 @@ export function primaryNavigation(shortFilm = false): NavigationItem[] {
     { key: 'library', to: '/library', label: '我的库', icon: LayoutGrid },
   ];
   if (shortFilm) items.push({ key: 'workflow', to: '/workflow', label: '短片工坊', icon: Film });
+  if (ecommerceCanvas) items.push({ key: 'canvas', to: '/canvas', label: '电商画布', icon: Workflow });
   return items;
 }
 

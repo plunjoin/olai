@@ -23,6 +23,7 @@ func TestNormalizeAdminPath(t *testing.T) {
 		{"video route", "/video", "", false},
 		{"music route", "/music", "", false},
 		{"workflow route", "/workflow", "", false},
+		{"canvas route", "/canvas", "", false},
 		{"login route", "/login", "", false},
 		{"account route", "/account", "", false},
 		{"gallery route", "/gallery", "", false},

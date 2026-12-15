@@ -28,6 +28,12 @@ func TestIgnoreSiteOrigin(t *testing.T) {
 		t.Fatalf("SiteOrigin() = %q, want %q", got, want)
 	}
 
+	t.Setenv("OSS_ENABLED", "true")
+	m.UseLocalMedia()
+	m.Refresh(ctx, true)
+	if m.Bool("OSS_ENABLED") || !New(db).Bool("OSS_ENABLED") {
+		t.Fatal("preview must force local media only in its own manager")
+	}
 	m.IgnoreSiteOrigin()
 	if got := m.SiteOrigin(); got != "" {
 		t.Fatalf("忽略后 SiteOrigin() = %q, want empty", got)

@@ -139,6 +139,7 @@ func (s *Server) accountState(ctx context.Context, w http.ResponseWriter, status
 		"prices":          s.Pricing.Public(),
 		"mediaStorage":    s.mediaStorage(),
 		"shortFilm":       s.Settings.Get("AI_SHORT_FILM") == "true",
+		"ecommerceCanvas": s.Settings.Get("AI_ECOMMERCE_CANVAS") == "true",
 		"githubLogin":     s.githubLoginEnabled(),
 		"googleLogin":     s.googleLoginEnabled(),
 	}

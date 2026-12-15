@@ -7,7 +7,7 @@ export const ADMIN_PATH_MAX = 100;
 // 这些前缀已被站点页面或 站点内部路由占用，不能作为自定义入口。
 const RESERVED_SEGMENTS = new Set([
   'api', '_', 'admin', 'assets', 'login', 'account', 'home', 'download', 'setup',
-  'chat', 'image', 'video', 'music', 'gallery', 'library', 'workflow',
+  'chat', 'image', 'video', 'music', 'gallery', 'library', 'workflow', 'canvas',
 ]);
 
 /**

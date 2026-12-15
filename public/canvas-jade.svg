@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="560" height="304" viewBox="0 0 560 304">
+  <defs>
+    <linearGradient id="paper" x2=".87" y2="1">
+      <stop stop-color="#e2ddd2"/><stop offset=".52" stop-color="#fcfaf3"/><stop offset="1" stop-color="#eae7dc"/>
+    </linearGradient>
+    <linearGradient id="stone" x2="1" y2=".38">
+      <stop stop-color="#539585"/><stop offset=".09" stop-color="#a7d0ab"/><stop offset=".26" stop-color="#367c68"/><stop offset=".39" stop-color="#1b675d"/><stop offset=".54" stop-color="#7eb59c"/><stop offset=".77" stop-color="#c9dec1"/><stop offset=".9" stop-color="#7db99b"/><stop offset="1" stop-color="#287462"/>
+    </linearGradient>
+    <linearGradient id="light" x2=".1" y2="1">
+      <stop stop-color="white" stop-opacity=".72"/><stop offset=".32" stop-color="#0b473a" stop-opacity=".25"/><stop offset=".78" stop-color="#e0ffdc" stop-opacity=".28"/><stop offset="1" stop-color="#fff" stop-opacity=".6"/>
+    </linearGradient>
+    <filter id="blur" x="-40%" y="-60%" width="180%" height="220%"><feGaussianBlur stdDeviation="11"/></filter>
+    <filter id="soft"><feGaussianBlur stdDeviation="2.4"/></filter>
+  </defs>
+  <rect width="560" height="304" fill="url(#paper)"/>
+  <path d="M-40 285L210 -30H303L-20 362M440 330L616 104V330Z" fill="#fff" opacity=".65" filter="url(#blur)"/>
+  <g fill="none" transform="rotate(-13 280 148)">
+    <ellipse cx="305" cy="180" rx="161" ry="89" stroke="#35372c" stroke-width="40" opacity=".21" filter="url(#blur)"/>
+    <ellipse cx="281" cy="160" rx="159" ry="86" stroke="#282f28" stroke-width="34" opacity=".23" filter="url(#soft)"/>
+    <ellipse cx="280" cy="151" rx="160" ry="86" stroke="#296759" stroke-width="40"/>
+    <ellipse cx="280" cy="144" rx="160" ry="86" stroke="url(#stone)" stroke-width="43"/>
+    <ellipse cx="280" cy="145" rx="160" ry="86" stroke="url(#light)" stroke-width="31" filter="url(#soft)"/>
+    <path d="M126 118C153 61 259 39 349 65M427 169C400 212 297 247 208 216" stroke="#f8ffef" stroke-width="6" stroke-linecap="round" opacity=".8" filter="url(#soft)"/>
+    <path d="M142 95Q166 69 217 60M358 213Q383 205 397 194" stroke="white" stroke-width="3" stroke-linecap="round" opacity=".9"/>
+  </g>
+</svg>

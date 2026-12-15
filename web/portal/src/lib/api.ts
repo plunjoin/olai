@@ -354,6 +354,7 @@ function mimeFromImageURL(url: string): string {
 }
 
 export interface GenerateImageOptions {
+  expectedUser?: string;
   prompt: string; mode?: ImageEngineMode; size?: string; aspectRatio?: string; imageSize?: string;
   reasoningEffort?: string; n?: number; signal?: AbortSignal; referenceImages?: Blob[]; context?: Record<string, unknown>;
 }
@@ -364,10 +365,11 @@ async function imageDataURL(blob: Blob): Promise<string> {
   const mime = blob.type.startsWith('image/') ? blob.type : 'image/png';
   return `data:${mime};base64,${btoa(binary)}`;
 }
-export async function generateImage({ prompt, mode, size, aspectRatio = 'auto', imageSize = '1K', reasoningEffort = 'medium', n = 1, signal, referenceImages, context }: GenerateImageOptions): Promise<Response> {
+export async function generateImage({ prompt, mode, size, aspectRatio = 'auto', imageSize = '1K', reasoningEffort = 'medium', n = 1, signal, referenceImages, context, expectedUser }: GenerateImageOptions): Promise<Response> {
   const images = referenceImages?.length ? await Promise.all(referenceImages.map(imageDataURL)) : undefined;
   const count = IMAGE_COUNTS.includes(n) ? n : 1;
-  return request('generate/image', { method: 'POST', signal, body: JSON.stringify({ prompt, mode, size, aspectRatio, imageSize, reasoningEffort, n: count, ...(images?.length ? { referenceImages: images } : {}), ...context }) });
+  const headers = expectedUser ? { 'X-Olai-User': expectedUser } : undefined;
+  return request('generate/image', { method: 'POST', signal, headers, body: JSON.stringify({ prompt, mode, size, aspectRatio, imageSize, reasoningEffort, n: count, ...(images?.length ? { referenceImages: images } : {}), ...context }) });
 }
 /** Flow Music returns m4a (audio/mp4) and wav clips; the extension is the only hint when the gateway omits mime_type. */
 function mimeFromAudioURL(url: string): string {

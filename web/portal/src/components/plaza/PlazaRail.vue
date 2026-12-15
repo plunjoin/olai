@@ -1,6 +1,6 @@
 <template>
   <aside class="plaza-rail" :aria-label="t('主导航')">
-    <AppRail :user="user" :short-film="shortFilm">
+    <AppRail :user="user" :short-film="shortFilm" :ecommerce-canvas="ecommerceCanvas">
       <template #settings>
         <RouterLink
           class="app-rail-btn"
@@ -18,7 +18,9 @@
 </template>
 
 <script setup lang="ts">
+import { onMounted, ref } from 'vue';
 import { useRoute } from 'vue-router';
+import { loadStatus } from '../../lib/status';
 import { Settings as SettingsIcon } from 'lucide-vue-next';
 import AppRail from '../AppRail.vue';
 import { t } from '../../lib/i18n';
@@ -26,4 +28,6 @@ import type { Account } from '../../lib/account';
 
 withDefaults(defineProps<{ user?: Account | null; shortFilm?: boolean }>(), { user: null, shortFilm: false });
 const route = useRoute();
+const ecommerceCanvas = ref(false);
+onMounted(async () => { ecommerceCanvas.value = (await loadStatus()).ecommerceCanvas; });
 </script>

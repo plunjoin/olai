@@ -8,6 +8,7 @@ export interface AccountState {
   chatLimit?: number;
   mediaStorage?: 'oss' | 'local';
   shortFilm?: boolean;
+  ecommerceCanvas?: boolean;
   points?: number;
   inviteCode?: string;
   prices?: PointPrices;
@@ -33,6 +34,7 @@ export async function accountRequest(action: AccountAction, input?: { email?: st
   if (!data || !Object.hasOwn(data, 'user') || (data.user !== null && (!data.user || typeof data.user.id !== 'string' || typeof data.user.email !== 'string'
     || (data.user.name !== undefined && data.user.name !== null && typeof data.user.name !== 'string')
     || (data.user.avatar !== undefined && data.user.avatar !== null && typeof data.user.avatar !== 'string'))) || (action !== 'logout' && !Number.isSafeInteger(data.generationLimit)) || (data.chatLimit !== undefined && !Number.isSafeInteger(data.chatLimit))
+    || (data.ecommerceCanvas !== undefined && typeof data.ecommerceCanvas !== 'boolean')
     || (data.points !== undefined && !Number.isSafeInteger(data.points))
     || (data.inviteCode !== undefined && typeof data.inviteCode !== 'string')
     || (data.prices !== undefined && (typeof data.prices !== 'object' || data.prices === null))

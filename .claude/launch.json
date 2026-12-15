@@ -2,6 +2,7 @@
   "version": "0.0.1",
   "configurations": [
     { "name": "olai-dev", "url": "http://127.0.0.1:4399", "port": 4399 },
+    { "name": "olai-canvas-check", "runtimeExecutable": "cmd", "runtimeArgs": ["/c", "set PORT=4422&&set HOST=127.0.0.1&&set DATABASE_URL=data/ui-check.db&&set OLAI_DEV_LOCAL_MEDIA=true&&set AI_ECOMMERCE_CANVAS=true&&go run -tags dev ."], "autoPort": false, "port": 4422 },
     { "name": "olai-dev-serve", "runtimeExecutable": "cmd", "runtimeArgs": ["/c", "set PORT=4400&&set HOST=0.0.0.0&&set DATABASE_URL=data/dev-browser.db&&set SITE_ORIGIN=http://localhost:4400&&cd /d F:\\project\\john\\john-ai-studio&&go run -tags dev ."],
       "autoPort": false, "port": 4400 },
     { "name": "olai-go", "runtimeExecutable": "go", "runtimeArgs": ["run", "."], "port": 4321 },

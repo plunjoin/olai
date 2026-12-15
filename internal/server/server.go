@@ -111,6 +111,8 @@ func (s *Server) routes() *http.ServeMux {
 	mux.HandleFunc("DELETE /api/roles/{id}", s.handleRoleDelete)
 	mux.HandleFunc("POST /api/title", s.handleTitle)
 	mux.HandleFunc("POST /api/prompt/optimize", s.handlePromptOptimize)
+	mux.HandleFunc("POST /api/canvas/copy", s.handleCanvasCopy)
+	mux.HandleFunc("GET /api/canvas/quota", s.handleCanvasQuota)
 	mux.HandleFunc("POST /api/chat/completions", s.handleProxy)
 	mux.HandleFunc("POST /api/generate/{kind}", s.handleProxy)
 	mux.HandleFunc("GET /api/videos/{id}", s.handleProxy)

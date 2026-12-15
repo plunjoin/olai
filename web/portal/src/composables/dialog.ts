@@ -4,6 +4,7 @@ interface DialogRequest {
   title: string;
   description: string;
   value?: string;
+  label?: string;
   confirmLabel?: string;
   danger?: boolean;
   kind: 'confirm' | 'prompt';
@@ -28,12 +29,12 @@ export function confirmAction(title: string, description: string, confirmLabel =
   });
 }
 
-export function promptAction(title: string, description: string, initial = ''): Promise<string | null> {
+export function promptAction(title: string, description: string, initial = '', label?: string): Promise<string | null> {
   return new Promise(resolve => {
     resolveCurrent?.(null);
     resolveCurrent = value => resolve(typeof value === 'string' ? value : null);
     dialogValue.value = initial;
-    dialogRequest.value = { title, description, value: initial, kind: 'prompt' };
+    dialogRequest.value = { title, description, value: initial, label, kind: 'prompt' };
   });
 }
 

@@ -110,10 +110,13 @@ export async function runGuestSync(userId: string) {
   syncing.value = true;
   try {
     const report = await syncGuestRecords(userId);
+    if (account.value.user?.id !== userId) return;
     syncFailures.value = report.failures;
-    if (!report.failures.length) notify(t('本地数据与云端附件已同步。'));
+    if (report.synced.canvases.length) window.dispatchEvent(new CustomEvent('olai:canvas-import', { detail: userId }));
+    if (!report.failures.length) notify(report.deviceOnly ? t('画布项目已同步，部分图片仅保存在当前设备。') : t('本地数据与云端附件已同步。'));
     if (report.synced.conversations.length || report.synced.assets.length) {
       const [chats, works] = await Promise.all([getAll<Conversation>('conversations'), getAll<Asset>('assets')]);
+      if (account.value.user?.id !== userId) return;
       conversations.value = (chats || []).map(conversation => ({ ...conversation, messages: Array.isArray(conversation?.messages) ? conversation.messages : [] })).sort((a, b) => b.updatedAt - a.updatedAt);
       assets.value = (works || []).filter(Boolean).sort((a, b) => b.createdAt - a.createdAt);
     }

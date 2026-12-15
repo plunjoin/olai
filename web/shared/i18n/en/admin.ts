@@ -310,6 +310,7 @@ const dict: Record<string, string> = {
   '图片接口模式': 'Image API mode',
   '音乐接口模式': 'Music API mode',
   '开放短片工坊': 'Enable short-film studio',
+  '开放电商画布': 'Enable e-commerce canvas',
   'Omni 异步视频': 'Omni async video',
   '游客每日生成次数': 'Guest daily generations',
   '登录用户每日生成次数': 'User daily generations',

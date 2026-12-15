@@ -1,11 +1,12 @@
 <template>
-  <div class="studio-shell workspace-redesign">
+  <div class="studio-shell workspace-redesign" :class="{ 'canvas-workspace': view === 'canvas' }">
     <div v-if="sidebarOpen && narrow" class="sidebar-overlay" @click="sidebarOpen = false" />
     <aside ref="sidebarRef" class="sidebar" :class="sidebarOpen ? 'open' : 'collapsed'" :aria-label="t('侧边栏')" :inert="narrow && !sidebarOpen">
       <div class="sidebar-rail">
         <AppRail
           :user="account.user"
           :short-film="status.shortFilm"
+          :ecommerce-canvas="status.ecommerceCanvas"
           @navigate="onRailNavigate"
           @account-click="onAccountClick"
         >
@@ -103,6 +104,7 @@
           @new-conversation="startNewConversation"
         />
         <Library v-else-if="view === 'library'" @edit="editMusic" />
+        <EcommerceCanvas v-else-if="view === 'canvas' && status.ecommerceCanvas" :key="account.user?.id || 'guest'" :user-id="account.user?.id" />
         <VideoWorkflow v-else-if="view === 'workflow' && status.shortFilm" @exit="router.push('/chat')" />
       </template>
     </main>
@@ -116,7 +118,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { CircleAlert, Image as ImageIcon, MessageSquare, Music2, PanelLeft, PanelLeftClose, Pencil, Search, Settings as SettingsIcon, SquarePen, Trash2, UserRound, Video, X } from 'lucide-vue-next';
 import AppRail from '../components/AppRail.vue';
@@ -137,6 +139,7 @@ import {
 import { clearToast, notify, toastText } from '../composables/ui';
 import { confirmAction, promptAction } from '../composables/dialog';
 
+const EcommerceCanvas = defineAsyncComponent(() => import('../components/EcommerceCanvas.vue'));
 const props = withDefaults(defineProps<{ view?: string; conversationId?: string }>(), { view: 'chat', conversationId: '' });
 const view = computed(() => props.view || 'chat');
 const isChatShell = computed(() => view.value === 'chat' || view.value === 'image' || view.value === 'video' || view.value === 'music');
@@ -155,7 +158,7 @@ function preferredSidebarOpen() {
   if (stored === 'true' || stored === 'false') return stored === 'true';
   return window.innerWidth >= 1200;
 }
-const sidebarOpen = ref(window.innerWidth > 768 ? preferredSidebarOpen() : false);
+const sidebarOpen = ref(view.value !== 'canvas' && window.innerWidth > 768 && preferredSidebarOpen());
 const narrow = ref(window.innerWidth <= 768);
 const sidebarRef = ref<HTMLElement | null>(null);
 const sidebarToggleRef = ref<HTMLButtonElement | null>(null);
@@ -169,7 +172,7 @@ const searchRef = ref<HTMLInputElement | null>(null);
 const creationDraft = ref<{ token: string; prompt: string; options: Record<string, string | number> } | null>(null);
 const musicEdit = ref<Asset | null>(null);
 const profileName = computed(() => account.value.user ? profileDisplayName(account.value.user) : t('访客'));
-const mobileNavigation = computed(() => primaryNavigation(status.value.shortFilm));
+const mobileNavigation = computed(() => primaryNavigation(status.value.shortFilm, status.value.ecommerceCanvas));
 const recent = computed(() => conversations.value.filter(conversation => conversation.title.toLowerCase().includes(search.value.toLowerCase())));
 const visibleRecent = computed(() => historyExpanded.value || search.value || searchOpen.value ? recent.value : recent.value.slice(0, 5));
 const hasMoreHistory = computed(() => !historyExpanded.value && !search.value && !searchOpen.value && recent.value.length > 5);
@@ -177,7 +180,7 @@ const hasMoreHistory = computed(() => !historyExpanded.value && !search.value &&
 function reload() { window.location.reload(); }
 function toggleSidebar() {
   sidebarOpen.value = !sidebarOpen.value;
-  if (!narrow.value) { try { localStorage.setItem('olai.sidebar', String(sidebarOpen.value)); } catch { /* optional */ } }
+  if (!narrow.value && view.value !== 'canvas') { try { localStorage.setItem('olai.sidebar', String(sidebarOpen.value)); } catch { /* optional */ } }
 }
 function focusSearch() { void nextTick(() => searchRef.value?.focus()); }
 function startNewConversation() {
@@ -292,14 +295,17 @@ watch([ready, view, () => props.conversationId], () => {
 watch(() => route.fullPath, () => {
   if (narrow.value) sidebarOpen.value = false;
 });
+function restoreSidebar() {
+  sidebarOpen.value = !narrow.value && view.value !== 'canvas' && preferredSidebarOpen();
+}
+watch(() => view.value === 'canvas', restoreSidebar);
+const query = window.matchMedia('(max-width: 768px)');
+function updateLayout() {
+  narrow.value = query.matches;
+  restoreSidebar();
+}
 onMounted(async () => {
-  const query = window.matchMedia('(max-width: 768px)');
-  const update = () => {
-    narrow.value = query.matches;
-    if (query.matches) sidebarOpen.value = false;
-    else sidebarOpen.value = preferredSidebarOpen();
-  };
-  query.addEventListener('change', update);
+  query.addEventListener('change', updateLayout);
   window.addEventListener('keydown', onWorkspaceKeydown);
   await Promise.all([loadStatus().then(value => { status.value = value; }), initStudio()]);
   if (route.query.new === '1' && view.value === 'chat') {
@@ -311,6 +317,7 @@ onMounted(async () => {
   if (props.conversationId && conversations.value.some(item => item.id === props.conversationId)) activeId.value = props.conversationId;
 });
 onBeforeUnmount(() => {
+  query.removeEventListener('change', updateLayout);
   clearTimeout(drawerFocusTimer);
   window.removeEventListener('keydown', onWorkspaceKeydown);
 });

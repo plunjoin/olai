@@ -6,7 +6,7 @@
     <p id="action-description">{{ dialogRequest.description }}</p>
     <form @submit.prevent="submit">
       <label v-if="dialogRequest.kind === 'prompt'" class="field-label">
-        {{ t('会话名称') }}
+        {{ dialogRequest.label || t('会话名称') }}
         <input v-model="dialogValue" data-dialog-focus maxlength="100" @focus="selectAll" />
       </label>
       <div class="action-dialog-footer">
