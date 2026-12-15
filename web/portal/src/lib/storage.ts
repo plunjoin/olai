@@ -3,6 +3,7 @@ import { t, tIn } from './i18n';
 import { DEFAULT_SETTINGS, type Asset, type Conversation, type Settings } from './types';
 import { accountRequest, type AccountState } from './account';
 import type { VideoWorkflowProject } from './videoWorkflow';
+import type { FilmCanvasProject } from './filmCanvas';
 import { scrubRecordPrivacy } from './recordPrivacy';
 import { hydrateWorkflowMedia, persistRecordMedia } from './mediaStorage';
 
@@ -106,7 +107,8 @@ async function encodeBlob(blob: Blob): Promise<string> {
     reader.onerror = reject; reader.readAsDataURL(blob);
   });
 }
-type LocalRecord = (Conversation | Asset | VideoWorkflowProject) & { linkedAccountId?: string; blobData?: string };
+type WorkflowRecord = VideoWorkflowProject | FilmCanvasProject;
+type LocalRecord = (Conversation | Asset | WorkflowRecord) & { linkedAccountId?: string; blobData?: string };
 async function localRecords(store: 'conversations' | 'assets' | 'workflows'): Promise<LocalRecord[]> {
   purgeLegacySettings();
   const database = await db();
@@ -142,7 +144,7 @@ async function linkLocalRecord(store: 'conversations' | 'assets' | 'workflows', 
   }
 }
 const MAX_RECORD_BYTES = 64 * 1024 * 1024;
-async function recordBody(value: Conversation | Asset | VideoWorkflowProject | LocalRecord, userId = accountId) {
+async function recordBody(value: Conversation | Asset | WorkflowRecord | LocalRecord, userId = accountId) {
   if (ossStorage) {
     const item = { ...await persistRecordMedia(scrubRecordPrivacy(value), userId) } as Record<string, unknown>;
     delete item.linkedAccountId;
@@ -192,7 +194,8 @@ async function recordBody(value: Conversation | Asset | VideoWorkflowProject | L
   if (typeof item.url === 'string' && item.url.startsWith('blob:')) delete item.url;
   if (typeof item.musicUrl === 'string' && item.musicUrl.startsWith('blob:')) delete item.musicUrl;
   if (typeof item.finalVideoUrl === 'string' && item.finalVideoUrl.startsWith('blob:')) delete item.finalVideoUrl;
-  
+  stripFilmNodes(item);
+
   const body = JSON.stringify(item);
   if (new Blob([body]).size > MAX_RECORD_BYTES) throw new Error(t('记录包含媒体编码后超过 64 MB 的上限，请先下载备份。'));
   return body;
@@ -318,11 +321,11 @@ function plainValue<T>(value: T): T {
   return result as T;
 }
 
-export function put(store: 'conversations' | 'assets' | 'workflows', value: Conversation | Asset | VideoWorkflowProject) {
+export function put(store: 'conversations' | 'assets' | 'workflows', value: Conversation | Asset | WorkflowRecord) {
   const snapshot = scrubRecordPrivacy(plainValue({ ...value }));
   return enqueue(accountId ? `${store}:${value.id}` : `local:${store}`, () => writeRecord(store, snapshot));
 }
-async function writeRecord(store: 'conversations' | 'assets' | 'workflows', value: Conversation | Asset | VideoWorkflowProject) {
+async function writeRecord(store: 'conversations' | 'assets' | 'workflows', value: Conversation | Asset | WorkflowRecord) {
   purgeLegacySettings();
   value = scrubRecordPrivacy(value);
   if (accountId) {
@@ -346,7 +349,21 @@ async function writeRecord(store: 'conversations' | 'assets' | 'workflows', valu
   if (database) { await database.put(store, value); return; }
   await writeLocalFallback(store, value);
 }
-async function writeLocalFallback(store: 'conversations' | 'assets' | 'workflows', value: Conversation | Asset | VideoWorkflowProject) {
+/** Canvas videos stay as handles. Without object storage there is nowhere to upload a Blob, so refuse the save instead of dropping the file or base64-encoding it. */
+function stripFilmNodes(item: Record<string, unknown>) {
+  if (!Array.isArray(item.nodes)) return;
+  item.nodes = item.nodes.map(node => {
+    if (!node || typeof node !== 'object') return node;
+    const copy = { ...(node as Record<string, unknown>) };
+    const url = typeof copy.mediaUrl === 'string' ? copy.mediaUrl : '';
+    if (copy.mediaBlob instanceof Blob || url.startsWith('blob:')) {
+      throw new Error(t('画布媒体还在浏览器里，当前没有对象存储，无法保存。'));
+    }
+    delete copy.mediaBlob;
+    return copy;
+  });
+}
+async function writeLocalFallback(store: 'conversations' | 'assets' | 'workflows', value: Conversation | Asset | WorkflowRecord) {
   const rows = await localRecords(store);
   const item = { ...value } as LocalRecord & Record<string, unknown>;
   if ('blob' in value && value.blob) { item.blobData = await encodeBlob(value.blob); delete item.blob; }
@@ -373,6 +390,7 @@ async function writeLocalFallback(store: 'conversations' | 'assets' | 'workflows
     item.finalVideoBlobData = await encodeBlob(value.finalVideoBlob);
     delete item.finalVideoBlob;
   }
+  stripFilmNodes(item);
   const index = rows.findIndex((row: { id: string }) => row.id === value.id);
   if (index < 0) rows.push(item); else rows[index] = item;
   localStorage.setItem(`olai.${store}`, JSON.stringify(rows));

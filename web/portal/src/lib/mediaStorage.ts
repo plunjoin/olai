@@ -53,6 +53,9 @@ function blobFromDataURL(source: string): Blob {
   }
   return new Blob([decodeURIComponent(payload)], { type: mime });
 }
+export function storeMediaSource(source: string, id: string, userId: string | null): Promise<string> {
+  return persistSource(source, id, userId);
+}
 async function persistSource(source: string, id: string, userId: string | null): Promise<string> {
   if (isStoredMedia(source)) return source;
   if (/^data:/i.test(source)) {
@@ -95,6 +98,22 @@ export async function persistRecordMedia<T>(value: T, userId: string | null): Pr
   }
   await slot(row, 'musicBlob', 'musicBlobData', 'musicUrl', `${row.id}-music`);
   await slot(row, 'finalVideoBlob', 'finalVideoBlobData', 'finalVideoUrl', `${row.id}-final`);
+  if (Array.isArray(row.nodes)) {
+    row.nodes = [];
+    for (const original of (value as { nodes?: unknown[] }).nodes || []) {
+      const node = { ...(original as Record<string, unknown>) };
+      const nodeId = typeof node.id === 'string' ? node.id : 'node';
+      if (node.mediaBlob instanceof Blob) node.mediaUrl = await uploadMedia(node.mediaBlob, `${row.id}-${nodeId}-media`, userId);
+      else if (typeof node.mediaUrl === 'string' && node.mediaUrl && !isStoredMedia(node.mediaUrl)) node.mediaUrl = await persistSource(node.mediaUrl, `${row.id}-${nodeId}-media`, userId);
+      const meta = node.meta && typeof node.meta === 'object' ? { ...(node.meta as Record<string, unknown>) } : null;
+      if (meta && typeof meta.mediaUrl === 'string' && meta.mediaUrl && !isStoredMedia(meta.mediaUrl)) {
+        meta.mediaUrl = await persistSource(meta.mediaUrl, `${row.id}-${nodeId}-meta`, userId);
+        node.meta = meta;
+      }
+      delete node.mediaBlob;
+      row.nodes.push(node);
+    }
+  }
   // Text attachments are versioned by content and linked in the record too.
   for (const [field, extension] of [['lyrics', 'txt'], ['lrc', 'lrc']] as const) {
     if (typeof row[field] === 'string' && row[field]) row[`${field}Url`] = await uploadMedia(new Blob([row[field]], { type: extension === 'lrc' ? 'text/lrc' : 'text/plain;charset=utf-8' }), `${row.id}-${extension}`, userId);

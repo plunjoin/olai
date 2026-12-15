@@ -127,3 +127,42 @@
   .wf-create-footer { flex-wrap: wrap; }
   .wf-project-meta { flex-wrap: wrap; }
 }
+
+.film-canvas { display: flex; flex-direction: column; gap: 12px; min-height: 68vh; }
+.film-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.film-toolbar button { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--border-medium); border-radius: 8px; background: var(--bg-surface); color: var(--text-primary); padding: 8px 12px; font: inherit; font-size: 12px; cursor: pointer; }
+.film-toolbar button:hover { border-color: var(--accent-lime); }
+.film-toolbar-note { color: var(--text-muted); font-size: 12px; }
+.film-workspace { display: grid; grid-template-columns: minmax(0, 1fr) 280px; gap: 12px; min-height: 620px; }
+.film-stage { position: relative; overflow: hidden; border: 1px solid var(--border-medium); border-radius: 16px; background-color: var(--bg-elevated); background-image: radial-gradient(var(--border-medium) .7px, transparent .7px); background-size: 18px 18px; cursor: grab; touch-action: none; }
+.film-world { position: absolute; inset: 0; transform-origin: 0 0; }
+.film-wires { position: absolute; inset: 0; width: 4000px; height: 4000px; overflow: visible; pointer-events: none; }
+.film-wires line { stroke: var(--accent-lime); stroke-width: 1.5; }
+.film-wires line.is-draft { stroke-dasharray: 4 4; }
+.film-empty { position: absolute; left: 48px; top: 48px; color: var(--text-muted); font-size: 13px; }
+.film-node { position: absolute; border: 1px solid var(--border-medium); border-radius: 12px; background: var(--bg-surface); box-shadow: 0 8px 24px #00000014; overflow: hidden; cursor: grab; }
+.film-node.is-selected { border-color: var(--accent-lime); box-shadow: 0 0 0 2px var(--accent-lime-subtle); }
+.film-node.is-running { outline: 2px dashed var(--accent-lime); outline-offset: 3px; }
+.film-node header { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 36px; padding: 8px 10px; border-bottom: 1px solid var(--border-subtle); }
+.film-node header strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
+.film-node header button { display: inline-flex; border: 1px solid var(--border-medium); border-radius: 999px; background: var(--bg-elevated); color: var(--text-primary); padding: 3px; cursor: crosshair; }
+.film-preview { min-height: 120px; display: flex; align-items: center; justify-content: center; background: var(--bg-elevated); color: var(--text-muted); font-size: 12px; }
+.film-preview img, .film-preview video { width: 100%; max-height: 220px; object-fit: contain; background: #000; }
+.film-preview p { margin: 0; padding: 12px; width: 100%; color: var(--text-secondary); line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 6; -webkit-box-orient: vertical; overflow: hidden; }
+.film-inspector { display: flex; flex-direction: column; gap: 12px; padding: 16px; border: 1px solid var(--border-medium); border-radius: 16px; background: var(--bg-surface); }
+.film-inspector label { display: flex; flex-direction: column; gap: 6px; font-size: 12px; color: var(--text-secondary); }
+.film-inspector input, .film-inspector textarea { width: 100%; font: inherit; color: var(--text-primary); background: var(--bg-elevated); border: 1px solid var(--border-medium); border-radius: 8px; padding: 8px; }
+.film-inspector textarea { resize: vertical; }
+.film-hint, .film-notice { margin: 0; color: var(--text-muted); font-size: 12px; line-height: 1.6; }
+.film-notice { color: var(--text-secondary); }
+.film-error { margin: 0; color: #ce6060; font-size: 12px; line-height: 1.5; padding: 0 10px 10px; }
+.film-inspector > .film-error { padding: 0; }
+.film-refs { display: grid; gap: 4px; font-size: 12px; color: var(--text-secondary); }
+.film-refs code { color: var(--accent-lime); }
+.film-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.film-actions button { border: 1px solid var(--border-medium); border-radius: 8px; background: var(--bg-elevated); color: var(--text-primary); padding: 8px 10px; font: inherit; font-size: 12px; cursor: pointer; }
+.film-actions button:disabled { opacity: .45; cursor: not-allowed; }
+@media (max-width: 900px) {
+  .film-workspace { grid-template-columns: minmax(0, 1fr); }
+  .film-stage { min-height: 460px; }
+}

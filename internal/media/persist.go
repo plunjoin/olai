@@ -280,6 +280,9 @@ func (m *Manager) PersistServerRecordMedia(ctx context.Context, value any, ident
 		}
 		row["shots"] = nextShots
 	}
+	if err := persistFilmNodes(ctx, m, row, recordID, identity); err != nil {
+		return nil, err
+	}
 	if err := slot(row, "musicBlobData", "musicUrl", recordID+"-music"); err != nil {
 		return nil, err
 	}
@@ -345,9 +348,56 @@ func (m *Manager) storeSourceMedia(ctx context.Context, source, attachmentID str
 	return "/api/media/" + stored.ID, nil
 }
 
+// persistFilmNodes imports canvas media into private storage. Both the saved
+// node shape and an imported da-ai-canvas document may carry the URL.
+func persistFilmNodes(ctx context.Context, m *Manager, row map[string]any, recordID string, identity Identity) error {
+	raw, ok := row["nodes"].([]any)
+	if !ok {
+		return nil
+	}
+	next := make([]any, 0, len(raw))
+	for _, item := range raw {
+		original, ok := item.(map[string]any)
+		if !ok {
+			next = append(next, item)
+			continue
+		}
+		node := make(map[string]any, len(original))
+		for key, entry := range original {
+			node[key] = entry
+		}
+		nodeID, _ := node["id"].(string)
+		if url, _ := node["mediaUrl"].(string); url != "" {
+			stored, err := m.storeSourceMedia(ctx, url, recordID+"-"+nodeID+"-media", identity)
+			if err != nil {
+				return err
+			}
+			node["mediaUrl"] = stored
+		}
+		if rawMeta, ok := node["meta"].(map[string]any); ok {
+			meta := make(map[string]any, len(rawMeta))
+			for key, entry := range rawMeta {
+				meta[key] = entry
+			}
+			if url, _ := meta["mediaUrl"].(string); url != "" {
+				stored, err := m.storeSourceMedia(ctx, url, recordID+"-"+nodeID+"-meta", identity)
+				if err != nil {
+					return err
+				}
+				meta["mediaUrl"] = stored
+			}
+			node["meta"] = meta
+		}
+		next = append(next, node)
+	}
+	row["nodes"] = next
+	return nil
+}
+
 var mediaFields = map[string]bool{
 	"url": true, "coverUrl": true, "keyframeUrl": true, "videoUrl": true,
 	"musicUrl": true, "finalVideoUrl": true, "lyricsUrl": true, "lrcUrl": true,
+	"mediaUrl": true,
 }
 
 // PublicRecordMedia hides legacy bucket/provider domains from record responses
