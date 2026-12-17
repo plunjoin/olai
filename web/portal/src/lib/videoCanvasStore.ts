@@ -8,6 +8,7 @@ import {
 import type { VideoWorkflowProject } from './videoWorkflow';
 import { getAll, put, remove } from './storage';
 import { t } from './i18n';
+import { afterSuccessfulCanvasWrite } from './canvasSaveResult';
 import { notify } from '../composables/ui';
 
 type StoredWorkflow = FilmCanvasProject | VideoWorkflowProject;
@@ -145,9 +146,12 @@ export function useVideoCanvasStore(user: string | null) {
     saveState.value = 'saving';
     try {
       await put('workflows', project, user);
-      if (!isCurrent(project.id) || writing !== revision) return false;
-      projects.value = [project, ...projects.value.filter(p => p.id !== project.id)];
-      saveState.value = 'saved';
+      const result = afterSuccessfulCanvasWrite({ isCurrent: isCurrent(project.id), writing, revision });
+      if (!result.ok) return false;
+      if (result.applyLocal) {
+        projects.value = [project, ...projects.value.filter(p => p.id !== project.id)];
+        saveState.value = 'saved';
+      }
       return true;
     } catch (error) {
       if (isCurrent(project.id) && writing === revision) {

@@ -3,6 +3,7 @@ import { useVueFlow, type ViewportTransform } from '@vue-flow/core';
 import { inLayout, layoutOf, snapshotGraph, type CanvasGraph, type CanvasLayout, type CanvasProject, type CanvasView } from './canvas';
 import { canvases } from './storage';
 import { t } from './i18n';
+import { afterSuccessfulCanvasWrite } from './canvasSaveResult';
 import { notify, uid } from '../composables/ui';
 
 export function useCanvasProjects(user: string | null) {
@@ -145,9 +146,12 @@ export function useCanvasProjects(user: string | null) {
     saveState.value = 'saving';
     try {
       await canvases.save(project, user);
-      if (!isCurrent(project.id) || writing !== revision) return false;
-      projects.value = [project, ...projects.value.filter(p => p.id !== project.id)];
-      saveState.value = 'saved';
+      const result = afterSuccessfulCanvasWrite({ isCurrent: isCurrent(project.id), writing, revision });
+      if (!result.ok) return false;
+      if (result.applyLocal) {
+        projects.value = [project, ...projects.value.filter(p => p.id !== project.id)];
+        saveState.value = 'saved';
+      }
       return true;
     } catch (error) {
       if (isCurrent(project.id) && writing === revision) {
