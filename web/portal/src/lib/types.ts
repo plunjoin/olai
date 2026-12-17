@@ -13,8 +13,15 @@ export interface Message {
 }
 export interface Conversation { id: string; title: string; messages: Message[]; createdAt: number; updatedAt: number; kind?: ConversationKind; presetId?: string }
 export interface CreationMeta { requestId?: string; conversationId?: string; revisionOf?: string; version?: number }
-/** Which editable fields the work-info dialog actually changed. */
-export interface WorkMetaChange { title: boolean; prompt: boolean }
+/** Which editable fields the work-info dialog actually changed.
+ * Lyrics and cover are library-only; the plaza meta endpoint does not accept them. */
+export interface WorkMetaChange {
+  title: boolean;
+  prompt: boolean;
+  lyrics?: boolean;
+  lrc?: boolean;
+  cover?: boolean;
+}
 export interface Asset {
   id: string; kind: MediaKind; prompt: string; createdAt: number;
   status: 'pending' | 'completed' | 'failed'; remoteId?: string; url?: string; blob?: Blob;

@@ -139,6 +139,30 @@
 .work-editor-field input:focus,
 .work-editor-field textarea:focus { outline: none; border-color: var(--accent-lime); }
 .work-editor-field small { color: var(--text-dim); font-size: 11px; }
+.work-editor-dialog:has(.is-music) { width: min(640px, calc(100vw - 32px)); }
+.work-editor-inner.is-music .work-editor-body { max-height: min(68dvh, 720px); overflow: auto; }
+.work-editor-cover img {
+  width: 72px;
+  height: 72px;
+  object-fit: cover;
+  border-radius: 8px;
+  background: var(--bg-subtle);
+}
+.work-editor-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-secondary);
+  font-size: 12.5px;
+}
+.work-editor-check input,
+.work-editor-check input:focus {
+  width: auto;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  outline: none;
+}
 .asset-work-title {
   margin: 0 0 5px;
   overflow: hidden;

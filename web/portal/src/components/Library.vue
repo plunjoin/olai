@@ -79,6 +79,7 @@
     <WorkEditorDialog
       v-if="renameAsset"
       :asset="renameAsset"
+      :music-extras="renameAsset.kind === 'music'"
       :save="saveWorkInfo"
       @close="renameAsset = null"
       @saved="applySavedWork"
@@ -93,9 +94,11 @@ import AssetCard from './AssetCard.vue';
 import Companion from './Companion.vue';
 import TagEditorDialog from './TagEditorDialog.vue';
 import WorkEditorDialog from './WorkEditorDialog.vue';
+import { activeMedia } from '../composables/player';
 import { coverAspectRatio, galleryKindLabel } from '../lib/galleryDetail';
 import { t } from '../lib/i18n';
 import { put } from '../lib/storage';
+import { leakedTitle } from '../lib/titles';
 import type { Asset, WorkMetaChange } from '../lib/types';
 import { normalizeWorkTags } from '../lib/workTags';
 import {
@@ -116,6 +119,18 @@ function applySavedTags(updated: Asset) {
 }
 function applySavedWork(updated: Asset) {
   assets.value = assets.value.map(item => item.id === updated.id ? updated : item);
+  const playing = activeMedia.value;
+  if (!playing || playing.id !== updated.id) return;
+  const named = updated.title?.trim() || '';
+  activeMedia.value = {
+    ...playing,
+    title: named && !leakedTitle(named) ? named : (updated.song?.title?.trim() || playing.title),
+    prompt: updated.prompt,
+    lrc: updated.lrc,
+    lrcSource: updated.lrcSource,
+    lyrics: updated.lyrics,
+    coverUrl: updated.coverUrl,
+  };
 }
 /**
  * Merge into the live asset before the full-record write, so a cover or lyric
@@ -126,6 +141,35 @@ async function saveWorkInfo(updated: Asset, change: WorkMetaChange): Promise<Par
   const next = { ...current } as Asset;
   if (change.title) next.title = updated.title ?? '';
   if (change.prompt) next.prompt = updated.prompt;
+  if (change.lyrics) {
+    const text = updated.lyrics?.trim() || '';
+    if (text) next.lyrics = text;
+    else { delete next.lyrics; delete next.lyricsUrl; }
+  }
+  if (change.lrc) {
+    const text = updated.lrc?.trim() || '';
+    if (text) {
+      next.lrc = text;
+      next.lrcSource = 'manual';
+      delete next.lrcError;
+    } else {
+      delete next.lrc;
+      delete next.lrcUrl;
+      delete next.lrcSource;
+      delete next.lrcError;
+    }
+  }
+  if (change.cover) {
+    if (updated.coverUrl) {
+      next.coverUrl = updated.coverUrl;
+      next.coverStatus = 'completed';
+      delete next.coverError;
+    } else {
+      delete next.coverUrl;
+      delete next.coverStatus;
+      delete next.coverError;
+    }
+  }
   await put('assets', next);
   return next;
 }
