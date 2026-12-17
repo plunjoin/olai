@@ -118,7 +118,7 @@
                 <Pause v-if="playing" :size="24" /><Play v-else :size="24" class="play-icon-offset" />
               </button>
             </div>
-            <strong>{{ asset.title || asset.song?.title || title }}</strong>
+            <strong>{{ title }}</strong>
             <span>{{ asset.song?.style || t('原创音乐') }}</span>
           </div>
         </template>

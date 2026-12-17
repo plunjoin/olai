@@ -13,6 +13,7 @@ import type { Asset, CreationMeta, MediaKind } from '../lib/types';
 import { t } from '../lib/i18n';
 import { notify, uid } from './ui';
 import { assets, creating, errorText, modelCatalog, saveAsset, settings, status, touchConversation } from './studioState';
+import { leakedTitle } from '../lib/titles';
 import { autoTitleWork } from './studioTitles';
 import { pollVideo } from './studioVideo';
 
@@ -96,7 +97,7 @@ export async function generate(kind: MediaKind, prompt: string, options: Record<
     revisionOf: retry?.revisionOf || meta?.revisionOf,
     version: retry?.version ?? meta?.version,
     ...(modelLabel ? { modelLabel } : {}),
-    ...(retry?.title ? { title: retry.title } : {}),
+    ...(retry?.title && !leakedTitle(retry.title) ? { title: retry.title } : {}),
   };
   creating.value[kind] = true;
   await saveAsset(asset);

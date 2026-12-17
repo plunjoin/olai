@@ -17,6 +17,9 @@ func TestParseTitleCleansModelDecorations(t *testing.T) {
 		{"markdown", "**星光下的旅程**", "星光下的旅程"},
 		{"book marks", "《海边来信》", "海边来信"},
 		{"blank", "   ", ""},
+		{"echoed chinese task", "我需要根据提示词为作品起一个中文标题。用户要求非常明确：只输出标题", ""},
+		{"echoed english task", "We need title 4-12 Chinese chars, summar", ""},
+		{"echo past the length cap", strings.Repeat("夜", TitleMaxRunes) + "提示词", ""},
 		{"punctuation only", "。。。", ""},
 	}
 	for _, item := range cases {

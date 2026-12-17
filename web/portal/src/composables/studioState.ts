@@ -8,6 +8,7 @@ import { DEFAULT_SETTINGS } from '../lib/types';
 import { put } from '../lib/storage';
 import { DEFAULT_STATUS, type StatusState } from '../lib/status';
 import { t } from '../lib/i18n';
+import { leakedTitle } from '../lib/titles';
 import { notify } from './ui';
 
 export const ready = ref(false);
@@ -50,7 +51,9 @@ export async function saveAsset(asset: Asset) {
   // Completion and cover updates are built from copies captured earlier. Keep a
   // title that was edited or generated while the work was still in flight.
   const current = assets.value.find(item => item.id === asset.id);
-  if (!asset.title && current?.title) asset = { ...asset, title: current.title };
+  // An instruction echo is not a name, so a later save may drop it. A real title
+  // is kept when an in-flight update was copied before the title arrived.
+  if (!asset.title && current?.title && !leakedTitle(current.title)) asset = { ...asset, title: current.title };
   assets.value = [asset, ...assets.value.filter(item => item.id !== asset.id)].sort((a, b) => b.createdAt - a.createdAt);
   try { await put('assets', asset); } catch (error) { persistError(error); }
 }

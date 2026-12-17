@@ -65,7 +65,7 @@
         <div v-if="resolutionWarning" class="image-resolution-warning" role="status">{{ resolutionWarning }}</div>
       </template>
 
-      <p v-if="asset.title && asset.kind !== 'music'" class="asset-work-title" :title="asset.title">{{ asset.title }}</p>
+      <p v-if="workTitle && asset.kind !== 'music'" class="asset-work-title" :title="workTitle">{{ workTitle }}</p>
 
       <template v-if="asset.kind === 'music'">
         <div class="music-card-head">
@@ -133,6 +133,7 @@ import { ImageStudio } from 'familiar-vue/image';
 import { PillGroup } from 'familiar-vue/layout';
 import ThinkingOrb from './ThinkingOrb.vue';
 import type { Asset } from '../lib/types';
+import { leakedTitle } from '../lib/titles';
 import { publicServiceError } from '../lib/api';
 import { imageResolutionWarning, type ImageResolution } from '../lib/imageResolution';
 import { intlLocale, t } from '../lib/i18n';
@@ -169,7 +170,11 @@ let previewTimer: ReturnType<typeof setTimeout> | undefined;
 let objectURL: string | null = null;
 const url = ref('');
 const hasCover = computed(() => !!props.asset.coverUrl && !coverError.value);
-const songTitle = computed(() => props.asset.title?.trim() || props.asset.song?.title || props.asset.prompt.slice(0, 40) || t('未命名歌曲'));
+const workTitle = computed(() => {
+  const named = props.asset.title?.trim();
+  return named && !leakedTitle(named) ? named : '';
+});
+const songTitle = computed(() => workTitle.value || props.asset.song?.title || props.asset.prompt.slice(0, 40) || t('未命名歌曲'));
 const kindLabel = computed(() => props.asset.kind === 'image' ? t('图像') : props.asset.kind === 'video' ? t('视频') : t('音乐'));
 const resolution = computed(() => loadedResolution.value || (props.asset.imageWidth && props.asset.imageHeight ? { width: props.asset.imageWidth, height: props.asset.imageHeight } : undefined));
 const resolutionWarning = computed(() => imageResolutionWarning(resolution.value, props.asset.options.image_size));

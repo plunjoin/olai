@@ -1,6 +1,6 @@
 // AI titles for conversations and works. Split out because both the chat
 // module and the generation module call them.
-import { generateTitle } from '../lib/titles';
+import { generateTitle, leakedTitle } from '../lib/titles';
 import type { Asset } from '../lib/types';
 import { assets, conversations, saveAsset, saveConversation, titleRequests } from './studioState';
 
@@ -26,12 +26,48 @@ export async function autoTitleConversation(id: string, seed: string, text: stri
 /**
  * Name a work with the default chat model so the library does not show a
  * truncated prompt. An explicit or user-edited title always wins.
+ * Pass `replace` to overwrite one known-bad title, and only while it is unchanged.
  */
-export async function autoTitleWork(asset: Asset) {
-  const title = await generateTitle('work', asset.prompt);
-  if (!title) return;
-  const current = assets.value.find(item => item.id === asset.id);
-  // Only fill a still-untitled work whose prompt has not changed meanwhile.
-  if (!current || current.title || current.prompt !== asset.prompt) return;
-  await saveAsset({ ...current, title });
+export async function autoTitleWork(asset: Asset, replace?: string) {
+  if (titleRequests.has(asset.id)) return;
+  titleRequests.add(asset.id);
+  try {
+    const title = await generateTitle('work', asset.prompt);
+    const current = assets.value.find(item => item.id === asset.id);
+    if (!current || current.prompt !== asset.prompt) return;
+    const existing = current.title?.trim() || '';
+    if (replace !== undefined) {
+      if (existing !== replace.trim()) return;
+    } else if (existing && !leakedTitle(existing)) {
+      return;
+    }
+    if (!title) {
+      // A stored echo is not a name. Drop it so the card falls back to the song
+      // title or the prompt, and so the next visit does not ask again.
+      if (replace !== undefined && leakedTitle(existing)) {
+        const next = { ...current };
+        delete next.title;
+        await saveAsset(next);
+      }
+      return;
+    }
+    await saveAsset({ ...current, title });
+  } finally {
+    titleRequests.delete(asset.id);
+  }
+}
+
+/** Replace a stored instruction echo, or drop it when the work already has a name. */
+export function repairLeakedWorkTitle(asset: Asset) {
+  const leaked = asset.title?.trim() || '';
+  if (!leakedTitle(leaked)) return;
+  if ((asset.kind === 'music' && asset.song?.title?.trim()) || !asset.prompt?.trim()) {
+    const current = assets.value.find(item => item.id === asset.id);
+    if (!current || !leakedTitle(current.title)) return;
+    const next = { ...current };
+    delete next.title;
+    void saveAsset(next);
+    return;
+  }
+  void autoTitleWork(asset, leaked);
 }

@@ -1,4 +1,5 @@
 import { intlLocale, t, tIn } from './i18n';
+import { leakedTitle } from './titles';
 import type { Asset, MediaKind } from './types';
 
 const KIND_LABELS: Record<MediaKind, string> = { image: tIn('gallery', '图像'), video: tIn('gallery', '视频'), music: tIn('gallery', '音乐') };
@@ -20,7 +21,8 @@ export function galleryModelLabel(kind: MediaKind): string {
 
 /** The public gallery shows a short, human title; the full prompt lives in the detail panel. */
 export function galleryTitle(asset: Asset): string {
-  if (asset.title?.trim()) return asset.title.trim().slice(0, 80);
+  const named = asset.title?.trim();
+  if (named && !leakedTitle(named)) return named.slice(0, 80);
   if (asset.kind === 'music' && asset.song?.title?.trim()) return asset.song.title.trim().slice(0, 80);
   const line = (asset.prompt || '').trim().split('\n')[0]?.trim() ?? '';
   return line.slice(0, 80) || (asset.kind === 'music' ? t('未命名歌曲') : t('未命名作品'));
