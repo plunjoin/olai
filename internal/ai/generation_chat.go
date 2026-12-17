@@ -157,13 +157,34 @@ func (m *Manager) buildChat(input map[string]any, choice *models.Choice, price *
 			map[string]any{"type": "text", "text": "音频实际时长：" + fixed(duration, 3) + " 秒。逐句校准以下歌词：\n" + list.String()},
 			map[string]any{"type": "input_audio", "input_audio": map[string]any{"data": audio, "format": "wav"}},
 		}}}
+	case "film-board":
+		idea, boardErr := text(input["idea"], 8000)
+		if boardErr != nil {
+			return nil, boardErr
+		}
+		boardDuration, boardErr := number(input["targetLength"], 30, 6, 180)
+		if boardErr != nil {
+			return nil, boardErr
+		}
+		minSeconds, boardErr := number(input["minSeconds"], 3, 1, 30)
+		if boardErr != nil {
+			return nil, boardErr
+		}
+		maxSeconds, boardErr := number(input["maxSeconds"], 10, minSeconds, 30)
+		if boardErr != nil {
+			return nil, boardErr
+		}
+		system = prompt.Must("film.board.system")
+		messages = []any{map[string]any{"role": "user", "content": prompt.Render("film.board", map[string]string{
+			"idea":       idea,
+			"duration":   itoa(int(boardDuration)),
+			"minSeconds": itoa(int(minSeconds)),
+			"maxSeconds": itoa(int(maxSeconds)),
+		})}}
 	case "workflow-script", "workflow-shots":
 		elements, err := workflowInput(input)
 		if err != nil {
 			return nil, err
-		}
-		if m.Settings.Get("AI_SHORT_FILM") != "true" {
-			return nil, &InputError{Message: "此创作功能尚未开放。"}
 		}
 		duration, err := number(input["targetLength"], 30, 5, 180)
 		if err != nil {

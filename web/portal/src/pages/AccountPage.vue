@@ -5,7 +5,7 @@
       <button :aria-label="t('关闭通知')" @click="clearToast"><X :size="15" /></button>
     </div>
     <DialogHost />
-    <PlazaRail :user="user" :short-film="shortFilm" />
+    <PlazaRail :user="user" />
     <div class="plaza-main">
       <main class="profile-main">
         <p v-if="loading" class="profile-status">{{ t('正在打开账号中心…') }}</p>
@@ -175,7 +175,6 @@ const user = computed(() => account.value?.user || null);
 const prices = computed(() => account.value?.prices);
 const name = computed(() => user.value ? profileDisplayName(user.value) : t('访客'));
 const chatLimit = computed(() => account.value?.chatLimit ?? 100);
-const shortFilm = computed(() => Boolean(account.value?.shortFilm));
 // 封面与个人主页同一套规则：上传的图片、预设色，都没有时用头像的配色兜底。
 const bannerStyle = computed(() => {
   const uploaded = uploadedBannerURL(banner.value);

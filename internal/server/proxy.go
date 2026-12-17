@@ -41,8 +41,6 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 		"audioMode":         s.Settings.Get("AI_AUDIO_API_MODE"),
 		"videoMode":         s.AI.VideoMode(s.AI.ServerModel("video")),
 		"videoModeForModel": videoModes,
-		"shortFilm":         s.Settings.Get("AI_SHORT_FILM") == "true",
-		"ecommerceCanvas":   s.Settings.Get("AI_ECOMMERCE_CANVAS") == "true",
 		"githubLogin":       s.githubLoginEnabled(),
 		"googleLogin":       s.googleLoginEnabled(),
 		"mediaStorage":      s.mediaStorage(),

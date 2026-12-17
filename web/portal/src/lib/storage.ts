@@ -12,15 +12,11 @@ let database: Promise<IDBPDatabase> | undefined;
 export let storageMode: 'indexeddb' | 'localstorage' | 'cloud' = 'indexeddb';
 let accountId: string | null = null;
 let ossStorage = false;
-let shortFilm: boolean | undefined;
-let ecommerceCanvas = false;
 const pending = new Map<string, Promise<void>>();
 export async function initializeStorage(): Promise<AccountState> {
   const state = await accountRequest('me');
   accountId = state.user?.id || null;
   ossStorage = state.mediaStorage === 'oss';
-  shortFilm = state.shortFilm;
-  ecommerceCanvas = state.ecommerceCanvas === true;
   storageMode = accountId ? 'cloud' : 'indexeddb';
   return state;
 }
@@ -225,7 +221,6 @@ export function syncGuestRecords(userId: string): Promise<GuestSyncReport> {
     const report: GuestSyncReport = { synced: { conversations: [], assets: [], workflows: [], canvases: [] }, failures: [], deviceOnly: false };
     await flushStorage();
     for (const store of ['conversations', 'assets', 'workflows'] as const) {
-      if (store === 'workflows' && shortFilm === false) continue;
       const records = await localRecords(store);
       for (const value of records) {
         if (value.linkedAccountId) continue;
@@ -251,12 +246,10 @@ export function syncGuestRecords(userId: string): Promise<GuestSyncReport> {
         }
       }
     }
-    if (ecommerceCanvas) {
-      try {
-        report.deviceOnly = await canvases.importGuest(userId, report.synced.canvases, report.failures);
-      } catch (error) {
-        report.failures.push(t('游客画布同步未完成，本机内容已保留。{detail}', { detail: error instanceof Error ? error.message : t('请重试。') }));
-      }
+    try {
+      report.deviceOnly = await canvases.importGuest(userId, report.synced.canvases, report.failures);
+    } catch (error) {
+      report.failures.push(t('游客画布同步未完成，本机内容已保留。{detail}', { detail: error instanceof Error ? error.message : t('请重试。') }));
     }
     return report;
   };

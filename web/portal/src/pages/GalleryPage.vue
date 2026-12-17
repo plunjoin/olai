@@ -1,6 +1,6 @@
 <template>
   <div class="plaza-shell">
-    <PlazaRail :user="user" :short-film="status.shortFilm" />
+    <PlazaRail :user="user" />
 
     <div class="plaza-main">
       <PlazaToolbar
@@ -86,7 +86,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, inject, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { CircleAlert, X } from 'lucide-vue-next';
 import PlazaRail from '../components/plaza/PlazaRail.vue';
@@ -119,7 +119,6 @@ type Filter = 'all' | 'image' | 'video' | 'music' | 'favorites';
 // walks forward this many extra pages (30 works each) before giving up.
 const SHARED_WORK_PAGE_LIMIT = 10;
 
-const bootstrap = inject<{ initialUser?: Account | null }>('bootstrap', {});
 const route = useRoute();
 const router = useRouter();
 const assets = ref<Asset[]>([]);
@@ -141,7 +140,7 @@ const detailSource = ref<{ rect: DOMRect | null; src: string }>({ rect: null, sr
 const reportTarget = ref<Asset | null>(null);
 const editTarget = ref<Asset | null>(null);
 const shareTarget = ref<Asset | null>(null);
-const user = ref<Account | null>(bootstrap?.initialUser ?? null);
+const user = ref<Account | null>(null);
 const status = ref<StatusState>({ ...DEFAULT_STATUS });
 const isNarrow = ref(false);
 const sentinel = ref<HTMLElement | null>(null);
@@ -669,7 +668,7 @@ onMounted(async () => {
   void loadStatus().then(value => { status.value = value; }).catch(() => {});
   authReady = accountRequest('me')
     .then(state => { user.value = state.user; })
-    .catch(() => { /* Keep the bootstrap user; favorite actions fall back to login. */ })
+    .catch(() => { /* Stay signed out; favorite actions fall back to login. */ })
     .finally(() => { authSettled = true; });
   void load(0, true);
 });

@@ -1,12 +1,10 @@
 <template>
-  <div class="studio-shell workspace-redesign" :class="{ 'canvas-workspace': view === 'canvas' }">
+  <div class="studio-shell workspace-redesign" :class="{ 'canvas-workspace': view === 'canvas' || view === 'video' || view === 'workflow' }">
     <div v-if="sidebarOpen && narrow" class="sidebar-overlay" @click="sidebarOpen = false" />
     <aside ref="sidebarRef" class="sidebar" :class="sidebarOpen ? 'open' : 'collapsed'" :aria-label="t('侧边栏')" :inert="narrow && !sidebarOpen">
       <div class="sidebar-rail">
         <AppRail
           :user="account.user"
-          :short-film="status.shortFilm"
-          :ecommerce-canvas="status.ecommerceCanvas"
           @navigate="onRailNavigate"
           @account-click="onAccountClick"
         >
@@ -104,8 +102,8 @@
           @new-conversation="startNewConversation"
         />
         <Library v-else-if="view === 'library'" @edit="editMusic" />
-        <EcommerceCanvas v-else-if="view === 'canvas' && status.ecommerceCanvas" :key="account.user?.id || 'guest'" :user-id="account.user?.id" />
-        <VideoWorkflow v-else-if="view === 'workflow' && status.shortFilm" @exit="router.push('/chat')" />
+        <EcommerceCanvas v-else-if="view === 'canvas'" :key="account.user?.id || 'guest'" :user-id="account.user?.id" />
+        <VideoCanvas v-else-if="view === 'video' || view === 'workflow'" :key="account.user?.id || 'guest'" :user-id="account.user?.id" :video-mode="status.videoMode" />
       </template>
     </main>
 
@@ -124,7 +122,7 @@ import { CircleAlert, Image as ImageIcon, MessageSquare, Music2, PanelLeft, Pane
 import AppRail from '../components/AppRail.vue';
 import ChatWorkspace from '../components/ChatWorkspace.vue';
 import Library from '../components/Library.vue';
-import VideoWorkflow from '../components/VideoWorkflow.vue';
+const VideoCanvas = defineAsyncComponent(() => import('../components/VideoCanvas.vue'));
 import DialogHost from '../components/DialogHost.vue';
 import Companion from '../components/Companion.vue';
 import { profileDisplayName } from '../lib/profile';
@@ -142,7 +140,7 @@ import { confirmAction, promptAction } from '../composables/dialog';
 const EcommerceCanvas = defineAsyncComponent(() => import('../components/EcommerceCanvas.vue'));
 const props = withDefaults(defineProps<{ view?: string; conversationId?: string }>(), { view: 'chat', conversationId: '' });
 const view = computed(() => props.view || 'chat');
-const isChatShell = computed(() => view.value === 'chat' || view.value === 'image' || view.value === 'video' || view.value === 'music');
+const isChatShell = computed(() => view.value === 'chat' || view.value === 'image' || view.value === 'music');
 /** Media conversations reopen in their own composer and thread from a normal chat URL. */
 const shellKind = computed<MediaKind | null>(() => {
   if (view.value === 'image' || view.value === 'video' || view.value === 'music') return view.value;
@@ -158,7 +156,7 @@ function preferredSidebarOpen() {
   if (stored === 'true' || stored === 'false') return stored === 'true';
   return window.innerWidth >= 1200;
 }
-const sidebarOpen = ref(view.value !== 'canvas' && window.innerWidth > 768 && preferredSidebarOpen());
+const sidebarOpen = ref(!['canvas', 'video', 'workflow'].includes(view.value) && window.innerWidth > 768 && preferredSidebarOpen());
 const narrow = ref(window.innerWidth <= 768);
 const sidebarRef = ref<HTMLElement | null>(null);
 const sidebarToggleRef = ref<HTMLButtonElement | null>(null);
@@ -172,7 +170,7 @@ const searchRef = ref<HTMLInputElement | null>(null);
 const creationDraft = ref<{ token: string; prompt: string; options: Record<string, string | number> } | null>(null);
 const musicEdit = ref<Asset | null>(null);
 const profileName = computed(() => account.value.user ? profileDisplayName(account.value.user) : t('访客'));
-const mobileNavigation = computed(() => primaryNavigation(status.value.shortFilm, status.value.ecommerceCanvas));
+const mobileNavigation = computed(() => primaryNavigation());
 const recent = computed(() => conversations.value.filter(conversation => conversation.title.toLowerCase().includes(search.value.toLowerCase())));
 const visibleRecent = computed(() => historyExpanded.value || search.value || searchOpen.value ? recent.value : recent.value.slice(0, 5));
 const hasMoreHistory = computed(() => !historyExpanded.value && !search.value && !searchOpen.value && recent.value.length > 5);
@@ -180,7 +178,7 @@ const hasMoreHistory = computed(() => !historyExpanded.value && !search.value &&
 function reload() { window.location.reload(); }
 function toggleSidebar() {
   sidebarOpen.value = !sidebarOpen.value;
-  if (!narrow.value && view.value !== 'canvas') { try { localStorage.setItem('olai.sidebar', String(sidebarOpen.value)); } catch { /* optional */ } }
+  if (!narrow.value && !['canvas', 'video', 'workflow'].includes(view.value)) { try { localStorage.setItem('olai.sidebar', String(sidebarOpen.value)); } catch { /* optional */ } }
 }
 function focusSearch() { void nextTick(() => searchRef.value?.focus()); }
 function startNewConversation() {
@@ -296,9 +294,9 @@ watch(() => route.fullPath, () => {
   if (narrow.value) sidebarOpen.value = false;
 });
 function restoreSidebar() {
-  sidebarOpen.value = !narrow.value && view.value !== 'canvas' && preferredSidebarOpen();
+  sidebarOpen.value = !narrow.value && !['canvas', 'video', 'workflow'].includes(view.value) && preferredSidebarOpen();
 }
-watch(() => view.value === 'canvas', restoreSidebar);
+watch(() => ['canvas', 'video', 'workflow'].includes(view.value), restoreSidebar);
 const query = window.matchMedia('(max-width: 768px)');
 function updateLayout() {
   narrow.value = query.matches;
@@ -313,7 +311,6 @@ onMounted(async () => {
     const id = newConversation('chat');
     if (id) void router.replace(`/chat/${encodeURIComponent(id)}`);
   }
-  if (view.value === 'workflow' && !status.value.shortFilm) void router.replace('/chat');
   if (props.conversationId && conversations.value.some(item => item.id === props.conversationId)) activeId.value = props.conversationId;
 });
 onBeforeUnmount(() => {

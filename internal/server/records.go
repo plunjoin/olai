@@ -39,14 +39,7 @@ var workflowStages = map[string]bool{
 }
 
 func (s *Server) allowedStores() []string {
-	stores := []string{"conversations", "assets"}
-	if s.Settings.Get("AI_SHORT_FILM") == "true" {
-		stores = append(stores, "workflows")
-	}
-	if s.Settings.Get("AI_ECOMMERCE_CANVAS") == "true" {
-		stores = append(stores, "canvases")
-	}
-	return stores
+	return []string{"conversations", "assets", "workflows", "canvases"}
 }
 
 func storeAllowed(stores []string, name string) bool {

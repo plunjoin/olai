@@ -1,6 +1,6 @@
 <template>
   <div class="plaza-shell messages-shell">
-    <PlazaRail :user="me" :short-film="shortFilm" />
+    <PlazaRail :user="me" />
     <div class="plaza-main">
       <main class="messages-main">
         <p v-if="loading || (me && !opened)" class="profile-status">{{ t('正在打开消息中心…') }}</p>
@@ -172,7 +172,6 @@ const imageMimes = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif'
 const route = useRoute();
 const router = useRouter();
 const me = ref<Account | null>(null);
-const shortFilm = ref(false);
 const canAttach = ref(false);
 const loading = ref(true);
 const opened = ref(false);
@@ -529,7 +528,6 @@ onMounted(async () => {
   try {
     const state = await accountRequest('me');
     me.value = state.user;
-    shortFilm.value = Boolean(state.shortFilm);
     canAttach.value = state.mediaStorage === 'oss';
   } catch { /* 未登录时只显示登录提示。 */ }
   finally { loading.value = false; }

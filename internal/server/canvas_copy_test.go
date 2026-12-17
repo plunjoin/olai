@@ -37,7 +37,6 @@ func TestCanvasCopyReturnsThreeAndKeepsBriefSeparate(t *testing.T) {
 		strings.Replace(canvasTestItem, "查看详情", `查看test-key`, 1))
 	upstream, recorder := optimizeUpstream(t, reply)
 	proxyModelSettings(t, db, upstream)
-	proxySetting(t, db, "AI_ECOMMERCE_CANVAS", "true")
 	proxySetting(t, db, "AI_OPTIMIZE_MODEL", "copy-optimizer")
 
 	response := memoryRequest(t, app, "POST", canvasCopyPath, brief, token)
@@ -75,7 +74,6 @@ func TestCanvasCopyBoundariesAndChatFallback(t *testing.T) {
 		"查看详情", strings.Repeat("看", 200), `"#春日"`, tags, "自然光下的手镯特写", strings.Repeat("玉", 2000)).Replace(canvasTestItem)
 	upstream, recorder := optimizeUpstream(t, canvasTestReply(item, canvasTestItem, canvasTestItem))
 	proxyModelSettings(t, db, upstream)
-	proxySetting(t, db, "AI_ECOMMERCE_CANVAS", "true")
 	proxySetting(t, db, "AI_OPTIMIZE_MODEL", "")
 	proxySetting(t, db, "AI_CHAT_MODEL", "fallback-chat")
 
@@ -91,14 +89,10 @@ func TestCanvasCopyBoundariesAndChatFallback(t *testing.T) {
 	}
 }
 
-func TestCanvasCopyGateOriginAndReadiness(t *testing.T) {
+func TestCanvasCopyOriginAndReadiness(t *testing.T) {
 	app, db, _ := memoryTestApp(t)
 	upstream, recorder := optimizeUpstream(t)
 	proxyModelSettings(t, db, upstream)
-	proxySetting(t, db, "AI_ECOMMERCE_CANVAS", "false")
-	checkCanvasError(t, memoryRequest(t, app, "POST", canvasCopyPath, canvasTestBrief, ""), http.StatusNotFound)
-	proxySetting(t, db, "AI_ECOMMERCE_CANVAS", "true")
-	app.Settings.Refresh(t.Context(), true)
 	request := httptest.NewRequest("POST", canvasCopyPath, strings.NewReader(canvasTestBrief))
 	request.Header.Set("Origin", "https://other.example")
 	response := httptest.NewRecorder()
@@ -116,7 +110,6 @@ func TestCanvasCopyRejectsInvalidBrief(t *testing.T) {
 	app, db, _ := memoryTestApp(t)
 	upstream, recorder := optimizeUpstream(t)
 	proxyModelSettings(t, db, upstream)
-	proxySetting(t, db, "AI_ECOMMERCE_CANVAS", "true")
 	for _, tc := range []struct{ name, from, to string }{
 		{"blank", "手镯", "　 "},
 		{"product", "手镯", strings.Repeat("玉", 121)},
@@ -174,7 +167,6 @@ func TestCanvasCopyRejectsInvalidModelReply(t *testing.T) {
 	}
 	upstream, recorder := optimizeUpstream(t)
 	proxyModelSettings(t, db, upstream)
-	proxySetting(t, db, "AI_ECOMMERCE_CANVAS", "true")
 	proxySetting(t, db, "OPTIMIZE_MINUTE_LIMIT", "0")
 	proxySetting(t, db, "OPTIMIZE_DAILY_LIMIT", "0")
 	for _, tc := range cases {
@@ -197,7 +189,6 @@ func TestCanvasCopyUpstreamFailure(t *testing.T) {
 	upstream, recorder := optimizeUpstream(t)
 	recorder.status = http.StatusInternalServerError
 	proxyModelSettings(t, db, upstream)
-	proxySetting(t, db, "AI_ECOMMERCE_CANVAS", "true")
 	checkCanvasError(t, memoryRequest(t, app, "POST", canvasCopyPath, canvasTestBrief, ""), http.StatusBadGateway)
 }
 
@@ -205,7 +196,6 @@ func TestCanvasCopySharesOptimizeLimits(t *testing.T) {
 	app, db, token := memoryTestApp(t)
 	upstream, recorder := optimizeUpstream(t, canvasTestReply(canvasTestItem, canvasTestItem, canvasTestItem), "优化后的文案")
 	proxyModelSettings(t, db, upstream)
-	proxySetting(t, db, "AI_ECOMMERCE_CANVAS", "true")
 	proxySetting(t, db, "OPTIMIZE_MINUTE_LIMIT", "0")
 	proxySetting(t, db, "OPTIMIZE_DAILY_LIMIT", "1")
 	const optimizeBody = `{"kind":"image","text":"手镯"}`

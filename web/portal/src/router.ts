@@ -1,4 +1,4 @@
-import { createMemoryHistory, createRouter, createWebHistory, type RouterHistory } from 'vue-router';
+import { createRouter, createWebHistory } from 'vue-router';
 import GalleryPage from './pages/GalleryPage.vue';
 import { loadStatus } from './lib/status';
 import DownloadPage from './pages/DownloadPage.vue';
@@ -26,20 +26,15 @@ const routes = [
   { path: '/music', name: 'music', component: StudioPage, props: { view: 'music' } },
   { path: '/gallery', name: 'gallery', component: GalleryPage },
   { path: '/library', name: 'library', component: StudioPage, props: { view: 'library' } },
-  { path: '/workflow', name: 'workflow', component: StudioPage, props: { view: 'workflow' } },
-  {
-    path: '/canvas', name: 'canvas', component: StudioPage, props: { view: 'canvas' },
-    beforeEnter: async () => (await loadStatus()).ecommerceCanvas || { name: 'chat', replace: true },
-  },
+  { path: '/workflow', name: 'workflow', redirect: '/video' },
+  { path: '/canvas', name: 'canvas', component: StudioPage, props: { view: 'canvas' } },
   // Admin lives in its own SPA (web/admin); portal only knows the public app.
   { path: '/:pathMatch(.*)*', name: 'fallback', component: NotFoundPage },
 ];
 
-// The server renders with memory history; the browser hydrates with real URLs.
-export function createAppRouter(target: 'client' | 'server' = 'client') {
-  const history: RouterHistory = target === 'server' ? createMemoryHistory() : createWebHistory();
+export function createAppRouter() {
   return createRouter({
-    history,
+    history: createWebHistory(),
     routes,
     // Query-only moves (opening a work) must not disturb the shared-element
     // flight, so keep the current position when the path is unchanged.

@@ -7,7 +7,6 @@ import (
 )
 
 func TestCanvasQuota(t *testing.T) {
-	t.Setenv("AI_ECOMMERCE_CANVAS", "false")
 	t.Setenv("USER_DAILY_GENERATION_LIMIT", "3")
 	t.Setenv("GUEST_DAILY_GENERATION_LIMIT", "1")
 	app, user, token := profileTestServer(t)
@@ -22,8 +21,6 @@ func TestCanvasQuota(t *testing.T) {
 		}
 		return response.Remaining
 	}
-	quota(token, user.ID, 404)
-	t.Setenv("AI_ECOMMERCE_CANVAS", "true")
 	quota(token, "guest", 409)
 	if quota(token, user.ID, 200) != 3 || quota("", "guest", 200) != 1 {
 		t.Fatal("unexpected initial image allowance")

@@ -13,18 +13,18 @@ export interface NavigationItem {
 }
 
 /** One navigation order for the plaza, workspace rail and mobile drawer. */
-export function primaryNavigation(shortFilm = false, ecommerceCanvas = false): NavigationItem[] {
+export function primaryNavigation(): NavigationItem[] {
   const items: NavigationItem[] = [
     { key: 'gallery', to: '/', label: '作品广场', icon: Compass },
-    { key: 'messages', to: '/messages', label: '消息中心', icon: Bell },
     { key: 'chat', to: '/chat', label: 'AI 对话', icon: MessageSquare },
     { key: 'image', to: '/image', label: '图像', icon: ImageIcon },
-    { key: 'video', to: '/video', label: '视频', icon: Video },
+    { key: 'video', to: '/video', label: '视频画布', icon: Video },
     { key: 'music', to: '/music', label: '音乐', icon: Music2 },
     { key: 'library', to: '/library', label: '我的库', icon: LayoutGrid },
   ];
-  if (shortFilm) items.push({ key: 'workflow', to: '/workflow', label: '短片工坊', icon: Film });
-  if (ecommerceCanvas) items.push({ key: 'canvas', to: '/canvas', label: '电商画布', icon: Workflow });
+  items.push({ key: 'canvas', to: '/canvas', label: '电商画布', icon: Workflow });
+  // Messages sits last so the rail and mobile drawer pin it at the bottom.
+  items.push({ key: 'messages', to: '/messages', label: '消息中心', icon: Bell });
   return items;
 }
 

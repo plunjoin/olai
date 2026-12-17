@@ -12,29 +12,6 @@ import (
 	"olai/internal/store"
 )
 
-func TestStatusEcommerceCanvas(t *testing.T) {
-	t.Setenv("AI_ECOMMERCE_CANVAS", "")
-	app, _ := adminTestServer(t)
-	check := func(want bool) {
-		t.Helper()
-		recorder := httptest.NewRecorder()
-		app.Handler().ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/api/status", nil))
-		var body struct {
-			Canvas *bool `json:"ecommerceCanvas"`
-		}
-		if err := json.Unmarshal(recorder.Body.Bytes(), &body); err != nil || body.Canvas == nil || *body.Canvas != want {
-			t.Fatalf("want ecommerceCanvas=%t, got %s", want, recorder.Body.String())
-		}
-	}
-	check(false)
-	for _, value := range []string{"true", "false"} {
-		if _, err := app.Settings.Save(context.Background(), map[string]any{"AI_ECOMMERCE_CANVAS": value}, nil, "test"); err != nil {
-			t.Fatal(err)
-		}
-		check(value == "true")
-	}
-}
-
 func TestStatusExposesVideoModePerModel(t *testing.T) {
 	app, db := adminTestServer(t)
 	ctx := context.Background()

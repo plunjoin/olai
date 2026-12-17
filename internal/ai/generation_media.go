@@ -37,9 +37,6 @@ func (m *Manager) buildMedia(kind string, input map[string]any, choice *models.C
 		if err != nil {
 			return nil, err
 		}
-		if m.Settings.Get("AI_SHORT_FILM") != "true" {
-			return nil, &InputError{Message: "此创作功能尚未开放。"}
-		}
 		switch {
 		case action == "workflow-keyframe" && kind == "image":
 			shot, err := shotInput(input["shot"])

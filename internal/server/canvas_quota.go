@@ -10,10 +10,6 @@ import (
 // A batch may use several daily slots but costs points per image. This is a
 // read-only estimate; the generation proxy still authorizes each actual call.
 func (s *Server) handleCanvasQuota(w http.ResponseWriter, r *http.Request) {
-	if !s.Settings.Bool("AI_ECOMMERCE_CANVAS") {
-		writeError(w, http.StatusNotFound, "接口路径或方法不受支持。")
-		return
-	}
 	ctx := r.Context()
 	user, err := s.Auth.CurrentUser(ctx, r)
 	if err != nil {

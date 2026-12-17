@@ -4,7 +4,7 @@
       <CircleAlert :size="17" /><span>{{ toastText }}</span>
       <button :aria-label="t('关闭通知')" @click="clearToast"><X :size="15" /></button>
     </div>
-    <PlazaRail :user="me" :short-film="shortFilm" />
+    <PlazaRail :user="me" />
     <div class="plaza-main">
       <main class="profile-main settings-main">
         <header class="settings-head">
@@ -132,7 +132,6 @@ import { loadSettings } from '../lib/storage';
 import { DEFAULT_SETTINGS, type Settings } from '../lib/types';
 
 const me = ref<Account | null>(null);
-const shortFilm = ref(false);
 const loading = ref(true);
 const accountError = ref('');
 const checking = ref(false);
@@ -240,7 +239,6 @@ onMounted(async () => {
   try {
     const state = await accountRequest('me');
     me.value = state.user;
-    shortFilm.value = Boolean(state.shortFilm);
     if (state.user) {
       privacy.value = (await getMyProfile()).profile;
       privacyReady.value = true;

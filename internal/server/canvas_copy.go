@@ -32,10 +32,6 @@ func (b canvasCopyBrief) valid() bool {
 }
 
 func (s *Server) handleCanvasCopy(w http.ResponseWriter, r *http.Request) {
-	if !s.Settings.Bool("AI_ECOMMERCE_CANVAS") {
-		writeError(w, http.StatusNotFound, "接口路径或方法不受支持。")
-		return
-	}
 	if !s.sameOrigin(r) {
 		writeError(w, http.StatusForbidden, "不允许跨站调用。")
 		return

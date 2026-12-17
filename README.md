@@ -33,7 +33,7 @@ Olai 将 AI 对话与媒体创作放在同一个工作台。首页是作品广�
 | 🎨 图片创作 | 设置比例、画质与联想等级，查看原始图片的实际尺寸 |
 | 🎵 音乐创作 | 整理灵感、编辑歌曲段落、生成封面、校准歌词，导出 TXT / LRC |
 | 🎬 视频创作 | 设置时长、比例与画质，播放、下载并保存生成的视频 |
-| 🎞️ 短片工坊 | 从一句话创意生成完整多镜头短视频，分阶段创作与编辑（封闭内测，默认关闭） |
+| 🎞️ 短片工坊 | 用图片、视频和文本节点搭建短片画布，连接参考并逐节点生成 |
 | 🗂️ 作品库 | 收藏创作结果，从已有歌曲继续编辑并生成新版本 |
 | 🧠 长期记忆 | 保存称呼与偏好，让之后的对话更懂你；可在设置里管理 |
 | ☁️ 账号同步 | 登录后同步游客记录，在其他设备读取账号作品 |
@@ -92,7 +92,7 @@ AI_API_KEY=你的上游服务密钥
 
 `web/` 下共用一份 `package.json` / `package-lock.json` / `wf_modules`，两个前端各自有源码与产物：
 
-- `web/portal`：公开站点与创作工作台；`/`、`/download` 由 Go 做 SSR，工作台路由由 SPA 外壳接管。
+- `web/portal`：公开站点与创作工作台，所有路由都由同一份 SPA 外壳接管。
 - `web/admin`：管理后台 SPA，与门户完全隔离，自带独立登录页；默认入口 `/admin`（登录页 `/admin/login`），固定从 `/admin/assets/` 加载资源，入口路径可在后台改。
 
 前端列表、构建参数和 embed 声明集中在项目根的 [`wf.config.json`](wf.config.json)。发布时 webfront 通过 Go 的 `-overlay` 临时注入 `embed.FS`，源码树里没有 `embed.go` 或 `embed_generated.go`：
@@ -147,7 +147,7 @@ go run .
 
 **单镜头视频创作**：默认使用 **Omni 1.1 Flash**，参数提供 16:9 / 9:16、3–10 秒滑块（步长 1 秒）与 720p / 1080p / 4K，默认 **4 秒 / 720p**。
 
-**短片工坊（视频工作流）**：从一句话创意生成完整的多镜头短视频，分阶段进行创作与编辑。该功能处于**封闭内测**，默认不对外发布：只有显式配置 `AI_SHORT_FILM=true` 的部署才会显示入口，否则侧边栏不出现「短片工坊」，直接访问 `/workflow` 会回到 AI 对话。
+**短片工坊（短片画布）**：在画布上添加图片、视频和文本节点，用连线表示参考关系，一次生成一个选中节点。新建项目是空白画布；旧分镜项目仍按原来的阶段流程打开。
 
 创作工作台支持拖拽编排：在左侧元素库创建人物、场景和道具，拖入镜头即可复用设定；拖动镜头顶部的手柄调整顺序，右侧编辑时长、画面、运镜和对白，底部时间线展示镜头节奏。也可以点选镜头后添加元素，使用前移 / 后移按钮或手柄上的左右方向键排序。元素设定会进入脚本、分镜和对应镜头的生成提示词；修改已关联的设定后，相关镜头需要重新生成。项目自动保存，支持游客本地保存和登录后的账号保存。
 
@@ -411,7 +411,6 @@ GET /api/app/update?platform=ios&version=1.2.3
 | `AI_VIDEO_IMAGE_INPUT` | `false` | 视频工作流是否启用图生视频（需 web2api v0.3.1+），false 时回退到文本生成 |
 | `AI_VIDEO_OMNI_ASYNC` | `false` | Omni 是否走异步任务接口（需 web2api v0.3.1+），false 时走同步聊天接口 |
 | `AI_VIDEO_EXTEND_MAX_SECONDS` | `30` | 连续长镜头模式最大时长（20-40 秒，需 Omni 异步模式） |
-| `AI_SHORT_FILM` | `false` | 短片工坊（视频工作流）封闭内测开关；关闭时隐藏侧边栏入口、`/workflow` 与 `#workflow` 回落到 AI 对话，`/api/records/workflows` 返回 404 |
 | `AI_MUSIC_MODEL` | `flowmusic-lyria-3.5` | 音乐引擎在网关中的实际别名；通过 `POST /v1/music/generations` 生成，留空使用该默认值 |
 | `AI_AUDIO_API_MODE` | `auto` | 旧版音乐接口模式，仅保留已存配置；音乐固定走 `music/generations`，不再按它分流 |
 | `GUEST_DAILY_GENERATION_LIMIT` | `1` | 每个游客 IP、每种生成类型的每日次数 |
@@ -793,8 +792,7 @@ Omni 与 Veo 两种路由共用视频生成额度。上游视频服务返回 HTM
 
 启动服务后访问 `http://localhost:4321`：
 
-- `/`、`/gallery`、`/download` 由 portal 的 goja SSR 输出，带 `__WF_DATA__`，客户端执行 hydration。
-- `/chat`、`/image`、`/video`、`/music`、`/library`、`/workflow`、`/login`、`/account` 使用 portal 的 SPA 外壳，避免在服务端访问浏览器存储。
+- 门户每个路由都返回同一份 SPA 外壳。语言和登录开关在 `__WF_BOOTSTRAP__` 里，登录态由客户端请求会话接口得到。
 - 后台有独立登录页：默认 `/admin/login`（自定义入口时为 `{入口}/login`）。后台账号与门户账号、会话互不相通；门户任何位置都不显示后台入口，后台也不链接回门户。
 - 全新数据库首次访问会跳转到 `/setup` 创建第一个后台管理员账号，完成后进入后台登录页；已有数据的数据库不会出现该向导。
 
@@ -812,8 +810,7 @@ Omni 与 Veo 两种路由共用视频生成额度。上游视频服务返回 HTM
 ├── web/
 │   ├── package.json         # 两个前端共用的依赖与 lockfile
 │   ├── wf_modules/          # webfront 依赖 store（不进版本库）
-│   ├── portal/              # 公开站点 + 创作工作台（Vue SSR / SPA 混合）
-│   │   ├── src/entry-server.vue.ts
+│   ├── portal/              # 公开站点 + 创作工作台（Vue SPA）
 │   │   ├── src/entry-client.ts
 │   │   └── dist/
 │   └── admin/               # 管理后台（Vue SPA，资源固定在 /admin/assets）
@@ -850,7 +847,6 @@ Omni 与 Veo 两种路由共用视频生成额度。上游视频服务返回 HTM
 
 在继续修复现有问题的同时，计划探索以下创作能力：
 
-- 视频工作流（短片工坊）—— 封闭内测，默认不发布，配置 `AI_SHORT_FILM=true` 后开放
 - 客户端视频合成（ffmpeg.wasm 或 WebCodecs）
 - 流水线生成
 - 链式生成

@@ -70,10 +70,6 @@
    - 支持新建、复制、删除、自动保存；
    - 生成图经 `/api/media` 入库后，再写一条现有作品记录（`assets`），使“我的库”能看到。不为此新开存储。
 
-7. **入口与开关**
-   - 新页面 `/canvas`，仍走 `StudioPage.vue` 视图分派；
-   - 后台设置 `AI_ECOMMERCE_CANVAS`，通过 `/api/status` 返回 `ecommerceCanvas`；
-   - 开启后显示在 `primaryNavigation()` 与 AppRail。
 
 ### 2.2 第一版不做
 
@@ -211,10 +207,6 @@ interface CanvasProject {
 
 ### 4.3 后端改动
 
-1. **特性开关**
-   - `internal/server/proxy.go` 的 `handleStatus()` 增加：
-     - `"ecommerceCanvas": s.Settings.Get("AI_ECOMMERCE_CANVAS") == "true"`；
-   - `internal/server/account.go` 的公开设置同步返回同名标记，如前端需要。
 
 2. **记录存储**
    - `internal/server/records.go` 的 `allowedStores()` 增加 `canvases`；
@@ -240,8 +232,6 @@ interface CanvasProject {
    - 后续再把这部分抽象成服务端 task API，见第 7 节。
 
 5. **后台设置**
-   - 在 `internal/settings/settings.go` 和后台设置 UI 增加 `AI_ECOMMERCE_CANVAS` 布尔项；
-   - 默认 `false`，只在灰度时开启。
 
 ### 4.4 前端改动
 
@@ -250,8 +240,7 @@ interface CanvasProject {
 | `web/package.json` | 增加 `@vue-flow/core`、`@vue-flow/minimap`、`@vue-flow/controls`（包名以实际安装为准） |
 | `web/portal/src/router.ts` | 增加 `/canvas` → `StudioPage` + `view: 'canvas'` |
 | `web/portal/src/pages/StudioPage.vue` | 增加 `EcommerceCanvas` 分支，不在 chat shell 内渲染 |
-| `web/portal/src/lib/navigation.ts` | `NavigationKey` 增加 `canvas`，按状态显示入口 |
-| `web/portal/src/components/AppRail.vue` | 接收 `ecommerceCanvas` 状态并传给导航 |
+| `web/portal/src/lib/navigation.ts` | `NavigationKey` 增加 `canvas`，始终显示入口 |
 | `web/portal/src/components/EcommerceCanvas.vue` | 画布主页、工具栏、节点面板、保存与自动保存 |
 | `web/portal/src/components/canvas/nodes/*.vue` | 五类自定义节点；提示词节点里含简报表单和 3 套文案 |
 | `web/portal/src/lib/canvas.ts` | 项目类型、默认节点、校验、序列化 |
@@ -261,7 +250,6 @@ interface CanvasProject {
 | `web/portal/src/lib/storage.ts` | IndexedDB 增加 `canvases` object store |
 | `web/portal/src/lib/i18n/en/` 等 | 增加画布与简报文案 |
 | `web/admin/src/lib/adminPath.ts` | 保留路径增加 `canvas` |
-| `web/admin/src/components/admin/` | 增加 `AI_ECOMMERCE_CANVAS` 开关 |
 
 ### 4.5 生成执行器
 
@@ -347,7 +335,6 @@ MVP 验证后按这个顺序做，前一项不稳不动下一项。图片一致�
 
 MVP 完成时应满足：
 
-1. 开启 `AI_ECOMMERCE_CANVAS` 后，导航出现“电商画布”，关闭后不可见；
 2. `/canvas` 可独立打开和刷新；
 3. 用户能创建画布、上传商品图、添加提示词和生成节点；
 4. 提示词节点能从简报生成 3 套文案，选用一套后配图提示词可编辑；

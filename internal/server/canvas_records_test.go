@@ -62,30 +62,19 @@ func canvasResponse(t *testing.T, app *Server, req *http.Request, want int) stri
 	return rec.Body.String()
 }
 
-func TestCanvasRecordsGateAndAccount(t *testing.T) {
-	t.Setenv("AI_ECOMMERCE_CANVAS", "false")
-	t.Setenv("AI_SHORT_FILM", "true")
+func TestCanvasRecordsAccount(t *testing.T) {
 	t.Setenv("OSS_ENABLED", "false")
 	app, user, token := profileTestServer(t)
-	checkFlags := func(canvas, film bool) {
-		t.Helper()
-		body := canvasResponse(t, app, authed("GET", "/api/auth/me", token, ""), 200)
-		var flags map[string]any
-		if err := json.Unmarshal([]byte(body), &flags); err != nil || flags["ecommerceCanvas"] != canvas || flags["shortFilm"] != film {
-			t.Fatalf("account flags: %s", body)
-		}
-		if storeAllowed(app.allowedStores(), "canvases") != canvas || storeAllowed(app.allowedStores(), "workflows") != film {
-			t.Fatalf("stores = %v", app.allowedStores())
+	body := canvasResponse(t, app, authed("GET", "/api/auth/me", token, ""), 200)
+	var flags map[string]any
+	if err := json.Unmarshal([]byte(body), &flags); err != nil || flags["ecommerceCanvas"] != nil || flags["shortFilm"] != nil {
+		t.Fatalf("account flags: %s", body)
+	}
+	for _, store := range []string{"conversations", "assets", "workflows", "canvases"} {
+		if !storeAllowed(app.allowedStores(), store) {
+			t.Fatalf("store %s is not allowed: %v", store, app.allowedStores())
 		}
 	}
-	checkFlags(false, true)
-	for _, method := range []string{"GET", "PUT", "DELETE", "POST"} {
-		canvasResponse(t, app, canvasRecordsRequest(method, "", token, user.ID, ""), 404)
-	}
-	t.Setenv("AI_ECOMMERCE_CANVAS", "true")
-	checkFlags(true, true)
-	t.Setenv("AI_SHORT_FILM", "false")
-	checkFlags(true, false)
 	canvasResponse(t, app, canvasRecordsRequest("GET", "", "", "guest", ""), 401)
 	canvasResponse(t, app, canvasRecordsRequest("PUT", "", token, "user-2", canvasEmptyFixture), 409)
 	crossSite := canvasRecordsRequest("PUT", "", token, user.ID, canvasEmptyFixture)
@@ -96,7 +85,6 @@ func TestCanvasRecordsGateAndAccount(t *testing.T) {
 }
 
 func TestCanvasRecordsCRUDAndPrivacy(t *testing.T) {
-	t.Setenv("AI_ECOMMERCE_CANVAS", "true")
 	t.Setenv("OSS_ENABLED", "false")
 	t.Setenv("AI_SYSTEM_PROMPT", "private-fixture-text")
 	app, user, token := profileTestServer(t)
@@ -133,7 +121,6 @@ func TestCanvasRecordsCRUDAndPrivacy(t *testing.T) {
 }
 
 func TestCanvasRecordsRejectInvalidData(t *testing.T) {
-	t.Setenv("AI_ECOMMERCE_CANVAS", "true")
 	t.Setenv("OSS_ENABLED", "false")
 	app, user, token := profileTestServer(t)
 	for _, tc := range []struct{ name, from, to string }{
@@ -211,7 +198,6 @@ func TestCanvasRecordsRejectInvalidData(t *testing.T) {
 }
 
 func TestCanvasRecordsLimits(t *testing.T) {
-	t.Setenv("AI_ECOMMERCE_CANVAS", "true")
 	t.Setenv("OSS_ENABLED", "false")
 	app, user, token := profileTestServer(t)
 	put := func(body string, want int) {
@@ -268,7 +254,6 @@ func canvasWithImages(ids ...string) string {
 }
 
 func TestCanvasRecordsLocalMedia(t *testing.T) {
-	t.Setenv("AI_ECOMMERCE_CANVAS", "true")
 	t.Setenv("OSS_ENABLED", "false")
 	app, user, token := profileTestServer(t)
 	const id = "abcdef01-0000-4000-8000-000000000000"
@@ -289,7 +274,6 @@ func TestCanvasRecordsLocalMedia(t *testing.T) {
 }
 
 func TestCanvasRecordsMediaOwnershipAndImport(t *testing.T) {
-	t.Setenv("AI_ECOMMERCE_CANVAS", "true")
 	t.Setenv("OSS_ENABLED", "true")
 	t.Setenv("OSS_MEDIA_RATE_LIMIT", "0") // Saving handles must not reserve uploads.
 	app, user, token := profileTestServer(t)

@@ -1,6 +1,6 @@
 <template>
   <div class="plaza-shell profile-shell">
-    <PlazaRail :user="me" :short-film="shortFilm" />
+    <PlazaRail :user="me" />
     <div class="plaza-main">
       <main class="profile-main">
         <p v-if="loading" class="profile-status">{{ t('正在打开主页…') }}</p>
@@ -174,7 +174,6 @@ import type { Asset } from '../lib/types';
 const route = useRoute();
 const router = useRouter();
 const me = ref<Account | null>(null);
-const shortFilm = ref(false);
 const profile = ref<PublicProfile | null>(null);
 const works = ref<Asset[]>([]);
 const favorites = ref<Asset[]>([]);
@@ -413,7 +412,6 @@ onMounted(async () => {
   try {
     const state = await accountRequest('me');
     me.value = state.user;
-    shortFilm.value = Boolean(state.shortFilm);
   } catch { /* 游客也能看主页。 */ }
   await load();
   openFromQuery();
