@@ -100,6 +100,7 @@ import { computed, onBeforeUnmount, reactive, ref } from 'vue';
 import { Image as ImageIcon, Plus, Type, Video as VideoIcon } from 'lucide-vue-next';
 import Select from './ui/Select.vue';
 import { generateImage, generateVideo, mediaOutputs, publicServiceError, request, videoContent } from '../lib/api';
+import { pollTaskVideo } from '../lib/videoTask';
 import {
   FILM_IMAGE_RATIOS, FILM_IMAGE_SIZES, FILM_VIDEO_RATIOS, FILM_VIDEO_RESOLUTIONS,
   connectFilm, createFilmNode, exportFilmGraph, filmRefs, importFilmGraph,
@@ -420,7 +421,7 @@ async function runSelected() {
         inputImage: frame,
         signal: runController.signal,
       });
-      const blob = props.videoMode === 'task' ? await pollVideo(await response.json()) : await chatVideo(await response.json());
+      const blob = props.videoMode === 'task' ? await pollTaskVideo(await response.json(), { request, videoContent }, runController?.signal) : await chatVideo(await response.json());
       await storeResult(node, blob);
     } else {
       const response = await request('chat/completions', {
@@ -456,18 +457,6 @@ async function chatVideo(json: any) {
   const outputs = mediaOutputs(json, 'video');
   if (!outputs[0]) throw new Error(t('没有生成视频。'));
   return outputBlob(outputs[0]);
-}
-async function pollVideo(task: { id?: string; error?: { message?: string } }) {
-  if (!task.id) throw new Error(t('未返回视频任务 ID'));
-  for (let attempt = 0; attempt < 120; attempt++) {
-    await new Promise(resolve => setTimeout(resolve, 1500));
-    if (runController?.signal.aborted) throw new DOMException('Aborted', 'AbortError');
-    const response = await request(`videos/${encodeURIComponent(task.id)}`, { signal: runController?.signal });
-    const next = await response.json();
-    if (next.status === 'completed') return videoContent(task.id, runController?.signal);
-    if (next.status === 'failed' || next.status === 'cancelled') throw new Error(next.error?.message || t('视频生成失败'));
-  }
-  throw new Error(t('视频生成超时'));
 }
 async function storeResult(node: FilmNode, blob: Blob) {
   const previous = objectUrls.get(node.id);

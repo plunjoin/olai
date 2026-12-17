@@ -238,7 +238,7 @@ func filmCanvasError(value map[string]any) string {
 		}
 		ids[id] = true
 		kind, _ := node["kind"].(string)
-		if kind != "image" && kind != "video" && kind != "text" {
+		if kind != "image" && kind != "video" && kind != "text" && kind != "film" {
 			return "短片画布格式无效。"
 		}
 		title, ok := node["title"].(string)

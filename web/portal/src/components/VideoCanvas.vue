@@ -43,6 +43,7 @@ import { t } from '../lib/i18n';
 import { useVideoCanvasStore } from '../lib/videoCanvasStore';
 import { FILM_LIMITS, assignFilmBoard, canConnectFilm, createFilmNode, filmFedBy, filmHeldReason, filmRefs, filmShotsToGenerate, newFilmEdgeId, planFilmAssembly, planFilmGeneration, removeFilmNode, reorderFilmShot, vacantFilmPosition, type FilmBoardShot, type FilmNodeKind, type FilmNode } from '../lib/filmCanvas';
 import { generateImage, generateVideo, mediaOutputs, request, videoContent } from '../lib/api';
+import { pollTaskVideo } from '../lib/videoTask';
 import { uploadMedia, registerStoredBlob } from '../lib/mediaStorage';
 import { assembleWorkflowVideo } from '../lib/workflowAssemble';
 import { account, modelCatalog, status } from '../composables/studio';
@@ -267,7 +268,7 @@ async function executeNode(node: FilmNode, signal: AbortSignal) {
     const alias = filmAlias(node);
     const response = await generateVideo({ prompt: plan.prompt, options: { aspect_ratio: plan.ratio, seconds: plan.seconds, resolution: plan.resolution }, inputImage: plan.frame?.mediaBlob, signal, context: alias ? { modelId: alias } : undefined });
     const task = await response.json();
-    const blob = shotMode(node) === 'task' ? await videoContent(task.id, signal) : await fetch(mediaOutputs(task, 'video')[0].url!, { signal }).then(item => item.blob());
+    const blob = shotMode(node) === 'task' ? await pollTaskVideo(task, { request, videoContent }, signal) : await fetch(mediaOutputs(task, 'video')[0].url!, { signal }).then(item => item.blob());
     node.mediaBlob = blob;
     node.mediaUrl = await uploadMedia(blob, `${active.value.id}-${node.id}-out`, account.value.user?.id || null);
     registerStoredBlob(blob, node.mediaUrl);

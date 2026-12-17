@@ -54,6 +54,9 @@ func TestFilmCanvasRecord(t *testing.T) {
 		{"duplicate ids", workflowRecord(map[string]any{"version": float64(1), "nodes": []any{filmNode("node-1", "text"), filmNode("node-1", "text")}, "edges": []any{}}), "短片画布格式无效。"},
 		{"long prompt", workflowRecord(map[string]any{"version": float64(1), "nodes": []any{withPrompt(filmNode("node-1", "text"), strings.Repeat("字", 8001))}, "edges": []any{}}), "短片节点正文过长。"},
 		{"missing endpoint", workflowRecord(map[string]any{"version": float64(1), "nodes": []any{filmNode("node-1", "text")}, "edges": []any{map[string]any{"id": "edge-1", "from": "node-1", "to": "missing"}}}), "短片画布格式无效。"},
+		{"film node", workflowRecord(map[string]any{"version": float64(1), "nodes": []any{filmNode("node-1", "film")}, "edges": []any{}}), ""},
+		{"starter graph", workflowRecord(map[string]any{"version": float64(1), "nodes": []any{filmNode("shot-1", "video"), filmNode("shot-2", "video"), filmNode("film-1", "film")}, "edges": []any{map[string]any{"id": "edge-1", "from": "shot-1", "to": "film-1"}, map[string]any{"id": "edge-2", "from": "shot-2", "to": "film-1"}}}), ""},
+		{"unknown kind", workflowRecord(map[string]any{"version": float64(1), "nodes": []any{filmNode("node-1", "audio")}, "edges": []any{}}), "短片画布格式无效。"},
 	}
 	for _, item := range cases {
 		t.Run(item.name, func(t *testing.T) {
