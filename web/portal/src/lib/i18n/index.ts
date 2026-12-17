@@ -17,9 +17,8 @@ export const LOCALES: readonly { code: Locale; label: string }[] = [
 ];
 
 const STORAGE_KEY = 'olai.locale';
-// Mirror the preference into a cookie so SSR can render the same language the
-// client will show. Without it a stored English preference would hydrate over
-// Chinese server markup.
+// Mirror an explicit language choice into a cookie so the shell's <html lang>
+// matches the language the app will render.
 const LOCALE_COOKIE = 'olai_locale';
 const dictionaries: Record<Locale, Record<string, string> | null> = { 'zh-CN': null, en };
 

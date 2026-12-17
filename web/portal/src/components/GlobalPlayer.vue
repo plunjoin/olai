@@ -44,9 +44,7 @@
 
       <div class="floating-video-stage" @click="hasVideo && toggle()">
         <div ref="videoStageHost" class="video-element-host">
-          <!-- 没有视频时服务端不会渲染 Teleport 的子节点，客户端 vdom 却会，
-               造成 hydration children mismatch。把 video 本身也按同一个条件
-               v-if 掉，SSR 与客户端首帧都为空；真正播放时再挂载。 -->
+          <!-- 没有视频时不挂载 video，真正播放时再挂上。 -->
           <Teleport v-if="hasVideo || videoPreview" :to="videoHost" :disabled="!videoHost">
             <video
               ref="videoRef"

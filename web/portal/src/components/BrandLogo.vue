@@ -25,7 +25,6 @@
 import { useId } from 'vue';
 
 withDefaults(defineProps<{ size?: number; className?: string }>(), { size: 36, className: '' });
-// useId 在 SSR 与 hydrate 两端生成同一个 id，SVG 的渐变引用才能对齐；
-// Math.random() 会让服务端和客户端各生成一次，触发 hydration mismatch。
+// useId 给每一份 logo 稳定且互不重复的渐变 id，多份 logo 不会互相覆盖。
 const uid = `ol${useId()}`;
 </script>

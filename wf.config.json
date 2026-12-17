@@ -2,7 +2,7 @@
   "frontends": [
     {
       "dir": "web/portal",
-      "mode": "ssr",
+      "mode": "spa",
       "modules": "../wf_modules",
       "embed": {
         "var": "PortalFS"

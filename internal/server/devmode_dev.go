@@ -4,7 +4,7 @@ package server
 
 // devmode_dev.go：-tags dev 下的实际 DevServer 装配。
 //
-// 两个前端各自一个 DevServer：portal 挂根路径并开启 SSR 热换，admin 挂在
+// 两个前端各自一个 DevServer：portal 挂根路径，admin 挂在
 // 运行时 ADMIN_PATH 下。API、鉴权、setup、public 与 /assets 仍由 Server 的
 // 原链路处理，因此开发时浏览器同源，不需要额外的网络反向代理。
 
@@ -17,9 +17,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/plunjoin/webfront/compiler"
 	"github.com/plunjoin/webfront/dev"
-	devssr "github.com/plunjoin/webfront/dev/ssr"
 )
 
 func init() {
@@ -50,10 +48,6 @@ func attachDevServers(s *Server, portalRoot, adminRoot string) error {
 	if err := requireDevDir("admin", adminRoot); err != nil {
 		return err
 	}
-	ssrEntry := compiler.DetectServerEntry(portalRoot)
-	if ssrEntry == "" {
-		return fmt.Errorf("dev: %s 下没有 SSR 入口（src/entry-server.vue.ts 等）", portalRoot)
-	}
 
 	// portalRoot 是相对项目根目录的路径；WithAliasRoot 的相对路径按前端 root
 	// 解析，所以这里必须先转成绝对路径，否则会拼出 web/portal/web。
@@ -66,7 +60,6 @@ func attachDevServers(s *Server, portalRoot, adminRoot string) error {
 	modules := dev.WithModulesDir(filepath.Join(webRoot, "wf_modules"))
 	portal, err := dev.NewDevServer(portalRoot,
 		modules,
-		dev.WithSSR(ssrEntry, devssr.Factory(2)),
 		dev.WithHTMLShell(renderDevShell),
 		// portal/admin 共用 web/shared。把 /@fs 的服务边界放宽到 web/，
 		// tsconfig 的 @shared/* 才能进入 import map 并被 HMR 跟踪。
@@ -145,11 +138,8 @@ func toDevPage(p DevPage) dev.Page {
 }
 
 // renderDevShell 复刻 portal dist/index.html 的骨架，但把资源换成交给
-// DevServer 注入的 import map / HMR 脚本。
-//
-// SSR 入口（entry-server.vue.ts）自己返回 <div id="root">…</div>，所以 SSR
-// 页面直接把片段放进 body；只有 SPA 页面才需要空挂载点。两种形态都使用
-// <!--wf-head--> / <!--wf-body--> / <!--wf-scripts--> 原位注入。
+// DevServer 注入的 import map / HMR 脚本。外壳始终给出空的 #root 挂载点，
+// 并用 <!--wf-head--> / <!--wf-body--> / <!--wf-scripts--> 原位注入。
 func renderDevShell(data dev.ShellData) ([]byte, error) {
 	var b strings.Builder
 	b.WriteString("<!doctype html><html")
@@ -172,11 +162,7 @@ func renderDevShell(data dev.ShellData) ([]byte, error) {
 		b.WriteString(attrs)
 	}
 	b.WriteString(">")
-	if data.SSR {
-		b.WriteString("<!--wf-body-->")
-	} else {
-		b.WriteString(`<div id="root"><!--wf-body--></div>`)
-	}
+	b.WriteString(`<div id="root"><!--wf-body--></div>`)
 	b.WriteString("<!--wf-scripts--></body></html>")
 	return []byte(b.String()), nil
 }

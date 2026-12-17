@@ -36,16 +36,3 @@ func TestDevInternalPath(t *testing.T) {
 		}
 	}
 }
-
-func TestPortalSSRPath(t *testing.T) {
-	for _, path := range []string{"/", "/gallery", "/download"} {
-		if !portalSSRPath(path) {
-			t.Errorf("portalSSRPath(%q) = false, want true", path)
-		}
-	}
-	for _, path := range []string{"/gallery/", "/login", "/download/thanks", "/account"} {
-		if portalSSRPath(path) {
-			t.Errorf("portalSSRPath(%q) = true, want false", path)
-		}
-	}
-}

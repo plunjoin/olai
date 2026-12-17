@@ -9,8 +9,6 @@ package server
 import (
 	"net/http"
 	"strings"
-
-	"olai/internal/store"
 )
 
 var (
@@ -101,15 +99,6 @@ func (s *Server) serveDevInternal(w http.ResponseWriter, r *http.Request) bool {
 	return false
 }
 
-// portalSSRPath 与生产 handlePage 的 SSR 分派保持一致。
-func portalSSRPath(pathname string) bool {
-	switch pathname {
-	case "/", "/gallery", "/download":
-		return true
-	}
-	return false
-}
-
 // devHeadHTML 复刻生产 enrichDocument 注入的公共 meta。
 func devHeadHTML(noindex bool) string {
 	head := ""
@@ -129,23 +118,14 @@ func devBodyClass(class string) string {
 	return `class="` + htmlEscape(class) + `"`
 }
 
-// renderDevPortalPage 用生产同款的 title/props/bootstrap 渲染 portal 页面。
-// 返回 false 表示当前不是 dev 构建；SSR 渲染失败由 DevServer 自己写 500。
-func (s *Server) renderDevPortalPage(w http.ResponseWriter, r *http.Request, title, description, locale string, noindex bool, user *store.SessionUser) bool {
+// renderDevPortalPage 用生产同款的 title/bootstrap 渲染 portal 的 SPA 外壳。
+// 返回 false 表示当前不是 dev 构建。
+func (s *Server) renderDevPortalPage(w http.ResponseWriter, r *http.Request, title, description, locale string, noindex bool) bool {
 	d := s.dev
 	if d == nil || d.renderPortal == nil {
 		return false
 	}
-	props := map[string]any{
-		"locale":      locale,
-		"githubLogin": s.githubLoginEnabled(),
-		"googleLogin": s.googleLoginEnabled(),
-	}
-	if user != nil {
-		props["initialUser"] = user
-	}
-	// SPA 页面用 __WF_BOOTSTRAP__；SSR 成功时 DevServer 另注入 __WF_DATA__。
-	// SSR 构建失败退回 SPA 时，bootstrap 仍能让首屏拿到语言与登录开关。
+	// SPA 页面用 __WF_BOOTSTRAP__，首屏拿到语言与登录开关。
 	bootstrap := map[string]any{
 		"locale":      locale,
 		"githubLogin": s.githubLoginEnabled(),
@@ -155,9 +135,7 @@ func (s *Server) renderDevPortalPage(w http.ResponseWriter, r *http.Request, tit
 		URL:         r.URL.Path,
 		Title:       title,
 		Description: description,
-		Props:       props,
 		Bootstrap:   bootstrap,
-		SSR:         portalSSRPath(r.URL.Path),
 		HTMLAttrs:   `lang="` + htmlEscape(locale) + `"`,
 		BodyAttrs:   devBodyClass(bodyClassForPath(r.URL.Path)),
 		HeadHTML:    devHeadHTML(noindex),
@@ -165,7 +143,7 @@ func (s *Server) renderDevPortalPage(w http.ResponseWriter, r *http.Request, tit
 	return true
 }
 
-// renderDevAdminPage 渲染后台 SPA 外壳（无 SSR）。
+// renderDevAdminPage 渲染后台 SPA 外壳。
 func (s *Server) renderDevAdminPage(w http.ResponseWriter, r *http.Request, title, locale string) bool {
 	d := s.dev
 	if d == nil || d.renderAdmin == nil {
@@ -182,7 +160,7 @@ func (s *Server) renderDevAdminPage(w http.ResponseWriter, r *http.Request, titl
 	return true
 }
 
-// CloseDev 关闭两个开发服务器（停止 watcher、HMR 连接与 SSR 池）。
+// CloseDev 关闭两个开发服务器（停止 watcher 与 HMR 连接）。
 // 生产构建里是空操作，可安全 defer。
 func (s *Server) CloseDev() error {
 	d := s.dev

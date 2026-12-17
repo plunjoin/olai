@@ -121,8 +121,8 @@ func main() {
 	fmt.Println("Olai 已停止。")
 }
 
-// loadFrontends 读取嵌入的 dist 产物并启动生产 SSR 池。开发构建不读 dist，
-// 页面与 SSR 都由 DevServer 现场编译，因此可以在没有 dist 的源码树上启动。
+// loadFrontends 读取嵌入的 dist 产物。开发构建不读 dist，页面由 DevServer
+// 现场编译，因此可以在没有 dist 的源码树上启动。
 func loadFrontends() (*server.Frontends, error) {
 	if server.DevBuild() {
 		return nil, nil

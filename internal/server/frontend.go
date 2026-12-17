@@ -9,27 +9,23 @@ import (
 	"strings"
 
 	"github.com/plunjoin/webfront"
-	"github.com/plunjoin/webfront/jsruntime"
-
-	"olai/internal/store"
 )
 
-// Frontends owns the two webfront runtimes: the portal engine renders the
-// public pages through goja (SSR) and serves the SPA shell for the studio;
-// the admin engine is a pure client-side SPA mounted under /admin.
+// Frontends owns the two webfront runtimes. Both the portal and the admin are
+// pure client-side SPAs: the portal serves one shell for every public page and
+// the studio, and the admin shell is mounted under /admin.
 type Frontends struct {
 	PortalShell  []byte
 	AdminShell   []byte
 	PortalAssets http.Handler
 	AdminAssets  http.Handler
 
-	portal         *webfront.Engine
-	admin          *webfront.Engine
-	portalVersions map[string]string
+	portal *webfront.Engine
+	admin  *webfront.Engine
 }
 
-// LoadFrontends reads both dist trees, starts the SSR VM pool, and versions
-// the fixed-name client bundles so browsers never keep an old client.js.
+// LoadFrontends reads both dist trees and versions the fixed-name client
+// bundles so browsers never keep an old client.js.
 func LoadFrontends(portalDist, adminDist fs.FS) (*Frontends, error) {
 	portalShell, err := fs.ReadFile(portalDist, "index.html")
 	if err != nil {
@@ -39,22 +35,12 @@ func LoadFrontends(portalDist, adminDist fs.FS) (*Frontends, error) {
 	if err != nil {
 		return nil, fmt.Errorf("缺少 web/admin/dist/index.html，请先构建 admin：%w", err)
 	}
-	ssrBundle, err := fs.ReadFile(portalDist, "ssr.js")
-	if err != nil {
-		return nil, fmt.Errorf("缺少 web/portal/dist/ssr.js，portal 需要 SSR 构建：%w", err)
-	}
-	pool, err := jsruntime.New(ssrBundle, 4)
-	if err != nil {
-		return nil, fmt.Errorf("portal SSR 运行时初始化失败：%w", err)
-	}
 	portal, err := webfront.New(webfront.Config{
-		Mode:     webfront.ModeSSR,
-		EmbedFS:  portalDist,
-		DistDir:  ".",
-		Renderer: pool,
+		Mode:    webfront.ModeSPA,
+		EmbedFS: portalDist,
+		DistDir: ".",
 	})
 	if err != nil {
-		_ = pool.Close()
 		return nil, fmt.Errorf("portal 运行时初始化失败：%w", err)
 	}
 	admin, err := webfront.New(webfront.Config{
@@ -68,38 +54,12 @@ func LoadFrontends(portalDist, adminDist fs.FS) (*Frontends, error) {
 		return nil, fmt.Errorf("admin 运行时初始化失败：%w", err)
 	}
 
-	f := &Frontends{
-		portal:         portal,
-		admin:          admin,
-		portalVersions: assetVersions(portalDist),
-	}
-	f.PortalShell = f.versionAssets(portalShell, "", f.portalVersions)
-	f.AdminShell = f.versionAssets(ensureAdminAssetPrefix(adminShell), "/admin", assetVersions(adminDist))
+	f := &Frontends{portal: portal, admin: admin}
+	f.PortalShell = versionAssets(portalShell, "", assetVersions(portalDist))
+	f.AdminShell = versionAssets(ensureAdminAssetPrefix(adminShell), "/admin", assetVersions(adminDist))
 	f.PortalAssets = RevalidatingAssets(portal.StaticHandler())
 	f.AdminAssets = RevalidatingAssets(admin.StaticHandler())
 	return f, nil
-}
-
-// RenderPortal renders one public page. Only title, description, locale,
-// third-party login availability and the signed-in user's own public profile
-// cross into the frontend; no server secrets or provider details do.
-func (f *Frontends) RenderPortal(url, locale, title, description string, user *store.SessionUser, githubLogin, googleLogin bool) ([]byte, error) {
-	if f == nil || f.portal == nil {
-		return nil, fmt.Errorf("portal SSR 未配置")
-	}
-	props := map[string]any{"locale": locale, "githubLogin": githubLogin, "googleLogin": googleLogin}
-	if user != nil {
-		props["initialUser"] = user
-	}
-	doc, err := f.portal.RenderHTML(url, webfront.Page{
-		URL:   url,
-		Props: props,
-		Head:  webfront.Head{Title: title, Description: description},
-	})
-	if err != nil {
-		return nil, err
-	}
-	return f.versionAssets([]byte(doc), "", f.portalVersions), nil
 }
 
 func (f *Frontends) Close() error {
@@ -147,7 +107,7 @@ func assetVersions(dist fs.FS) map[string]string {
 
 // versionAssets appends ?v=<hash> to client.js/client.css references. The
 // prefix keeps the admin shell (/admin/assets/...) distinct from the portal.
-func (f *Frontends) versionAssets(content []byte, prefix string, versions map[string]string) []byte {
+func versionAssets(content []byte, prefix string, versions map[string]string) []byte {
 	doc := string(content)
 	for _, name := range []string{"client.js", "client.css"} {
 		hash := versions[name]

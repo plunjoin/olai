@@ -356,10 +356,10 @@ func pageDocument(shell []byte, title, description, lang string, noindex bool, b
 	return enrichDocument([]byte(doc), lang, noindex, bodyClass)
 }
 
-// enrichDocument adds the metadata shared by shell pages and SSR pages: the
-// viewport (without it every mobile breakpoint is ignored), the html lang
-// attribute, theme color, favicon and optional noindex. The body class is set
-// here so the first server-rendered frame already carries the page skin.
+// enrichDocument adds the metadata every shell page carries: the viewport
+// (without it every mobile breakpoint is ignored), the html lang attribute,
+// theme color, favicon and optional noindex. The body class is set here so the
+// first frame already carries the page skin.
 func enrichDocument(doc []byte, lang string, noindex bool, bodyClass string) []byte {
 	text := string(doc)
 	extra := ""
@@ -395,8 +395,8 @@ func htmlEscape(value string) string {
 }
 
 func requestLocale(r *http.Request) string {
-	// The client mirrors an explicit language choice into this cookie so SSR
-	// renders the same language the browser will hydrate.
+	// The client mirrors an explicit language choice into this cookie so the
+	// shell's <html lang> matches the language the app will render.
 	if cookie, err := r.Cookie("olai_locale"); err == nil {
 		switch cookie.Value {
 		case "zh-CN":
@@ -469,22 +469,17 @@ func (s *Server) handlePage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	title, description, noindex := pageCopy(r.URL.Path, locale)
-	// -tags dev：页面骨架/SSR 交给 DevServer，API、鉴权重定向与 setup 仍由
+	// -tags dev：页面骨架交给 DevServer，API、鉴权重定向与 setup 仍由
 	// 本函数前面的链路处理。生产构建里 s.dev 恒为 nil，不会进入。
-	if s.renderDevPortalPage(w, r, title, description, locale, noindex, user) {
+	if s.renderDevPortalPage(w, r, title, description, locale, noindex) {
 		return
 	}
 	if s.Frontends == nil {
 		http.Error(w, "前端产物不可用，请先构建 portal 与 admin。", http.StatusInternalServerError)
 		return
 	}
-	// The public plaza and download page are server-rendered for first paint
-	// and SEO. Studio, login, account and settings depend on browser storage
-	// and use the SPA shell.
-	if portalSSRPath(r.URL.Path) {
-		s.writePortalSSR(w, r, title, description, locale, noindex, user)
-		return
-	}
+	// Every portal page is the same SPA shell. The client renders the route
+	// and reads the signed-in user from the session API.
 	s.writePage(w, s.Frontends.PortalShell, title, description, locale, noindex, "")
 }
 
@@ -594,22 +589,6 @@ func injectBootstrap(doc []byte, locale string, githubLogin, googleLogin bool) [
 		text = strings.Replace(text, "</head>", script+"</head>", 1)
 	}
 	return []byte(text)
-}
-
-// writePortalSSR renders public pages through the portal's goja runtime, then
-// adds the same metadata the SPA shell gets. Render errors are logged without
-// request bodies or provider details and shown to the user as a plain 500.
-func (s *Server) writePortalSSR(w http.ResponseWriter, r *http.Request, title, description, locale string, noindex bool, user *store.SessionUser) {
-	doc, err := s.Frontends.RenderPortal(r.URL.Path, locale, title, description, user, s.githubLoginEnabled(), s.googleLoginEnabled())
-	if err != nil {
-		log.Printf("portal SSR %s 渲染失败：%v", r.URL.Path, err)
-		http.Error(w, "页面渲染失败，请稍后重试。", http.StatusInternalServerError)
-		return
-	}
-	doc = enrichDocument(doc, locale, noindex, bodyClassForPath(r.URL.Path))
-	s.setPageHeaders(w)
-	w.WriteHeader(http.StatusOK)
-	_, _ = w.Write(doc)
 }
 
 func safeNextPath(value string) string {
