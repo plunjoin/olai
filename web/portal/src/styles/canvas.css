@@ -1,3 +1,16 @@
+.video-canvas { --canvas-active: #6d55d9; --canvas-tint: #f0edff; }
+.video-canvas .canvas-stage { background: #f7f6fb; }
+.video-legacy-panel { position: absolute; inset: 20px; z-index: 8; display: grid; place-items: center; align-content: center; gap: 14px; background: color-mix(in srgb, var(--bg-surface) 96%, transparent); border: 1px solid var(--border-color); border-radius: 16px; }
+.video-legacy-panel p { color: var(--text-secondary); }
+.video-canvas .video-canvas-card { width: 320px; }
+.video-canvas .video-node-media img, .video-canvas .video-node-player { display: block; width: 100%; max-height: 180px; object-fit: contain; border-radius: 8px; background: var(--bg-subtle); }
+.video-canvas .video-node-field { display: block; margin-top: 10px; }
+.video-canvas .video-node-field span { display: block; margin-bottom: 5px; color: var(--text-secondary); font-size: 12px; }
+.video-canvas .video-node-field textarea { min-height: 60px; }
+.video-canvas .video-node-refs { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 8px; }
+.video-canvas .video-ref-chip { padding: 3px 6px; border-radius: 5px; background: var(--canvas-tint); font-size: 11px; }
+.video-canvas .video-node-icon { margin-left: auto; }
+.video-canvas .video-cancel-btn { color: #a93227; }
 .commerce-canvas {
   --canvas-line: #8299c6;
   --canvas-active: var(--accent-blue);
@@ -90,6 +103,7 @@
   box-shadow: var(--canvas-shadow);
 }
 .canvas-stage .vue-flow__controls-button { width: 36px; height: 36px; }
+.canvas-stage .vue-flow__controls-button svg { width: 17px; height: 17px; max-width: 17px; max-height: 17px; }
 .canvas-stage .canvas-scale { width: 56px; font-size: 13px; font-variant-numeric: tabular-nums; }
 .canvas-stage .vue-flow__minimap { overflow: hidden; }
 .canvas-empty { position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none; z-index: 5; }
@@ -183,3 +197,23 @@
   .canvas-port, .canvas-parameter button { height: 44px; }
   .canvas-device-only { position: absolute; bottom: 72px; left: 50%; transform: translateX(-50%); z-index: 5; padding: 4px 8px; border-radius: 8px; background: white; }
 }
+
+.video-canvas .canvas-stage { min-height: 0; }
+.video-canvas .video-node-field { display:block; margin-top:10px; }
+.video-canvas .video-node-field span { display:block; color:var(--text-secondary); font-size:12px; margin-bottom:4px; }
+.video-canvas .video-node-media img,.video-canvas .video-node-player { width:100%; max-height:260px; object-fit:contain; border-radius:8px; background:var(--bg-subtle); }
+.video-canvas .video-film-note { margin: 0 0 8px; color: var(--text-secondary); font-size: 12px; line-height: 1.5; }
+.video-canvas .video-film-shots { list-style: none; margin: 0 0 8px; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.video-canvas .video-film-shots li { display: flex; align-items: center; gap: 6px; min-height: 28px; padding: 2px 6px; border-radius: 6px; background: var(--bg-subtle); font-size: 12px; }
+.video-canvas .video-film-shots strong { flex: none; }
+.video-canvas .video-film-shots span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.video-canvas .video-film-shots em { margin-left: auto; flex: none; font-style: normal; color: var(--text-secondary); }
+.video-canvas .video-film-shots .video-shot-actions { display: flex; flex: none; }
+.video-canvas .video-film-shots button { flex: none; width: 28px; height: 28px; }
+.video-canvas .video-film-shots button:disabled { opacity: .35; }
+.video-canvas .canvas-row button.video-shot-side { flex: none; padding-inline: 12px; color: var(--text-secondary); }
+.video-canvas .video-duration-input { width: 72px; height: 36px; padding: 4px 8px; font: inherit; color: var(--text-primary); background: var(--bg-subtle); border: 1px solid var(--border-subtle); border-radius: 7px; }
+.video-canvas .video-node-refs { display:flex; flex-wrap:wrap; gap:4px; }
+.video-canvas .video-ref-chip { font-size:11px; padding:3px 6px; background:var(--bg-subtle); border-radius:6px; }
+.video-legacy-overlay { position:fixed; inset:0; z-index:20; overflow:auto; background:var(--bg-surface); }
+.video-legacy-overlay > button { margin:12px; padding:8px 12px; }

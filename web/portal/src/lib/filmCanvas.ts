@@ -1,20 +1,27 @@
+import type { Connection, Edge, Node, XYPosition } from '@vue-flow/core';
 import { t, tIn } from './i18n';
 
 /**
- * 短片工坊画布。
+ * 视频画布。
  *
- * 节点只有图片、视频、文本三种，连线表示上游是下游的参考。
- * @图片、@视频、@文本按连入顺序编号。生成结果写回节点自己，不另建结果节点。
+ * 节点有图片、视频、文本、成片四种。连线表示上游是下游的参考；
+ * 连进成片的视频按连线顺序排成分镜，在本机拼成一段完整视频。
+ * @图片、@视频、@文本、@成片按连入顺序编号。生成结果写回节点自己，不另建结果节点。
  *
  * 媒体只保本站 /api/media 句柄，或没有查询参数的 http(s) 地址。
- * 不保存 data URL、签名地址和模型 id。生成走现有接口，超过接口能力的连线直接拒绝，不截断、不改时长。
+ * 不保存 data URL 和签名地址。生成模型只存公开别名，不存上游 id。
+ * 生成走现有接口，超过接口能力的连线直接拒绝，不截断、不改时长。
+ * 成片不调视频接口：分镜不足两段、或任一段还没有视频，都直接说明原因，不跳过。
  */
 
-export type FilmNodeKind = 'image' | 'video' | 'text';
+export type FilmNodeKind = 'image' | 'video' | 'text' | 'film';
 export type FilmVideoMode = 'chat' | 'task';
 
 function kindTitle(kind: FilmNodeKind): string {
-  return kind === 'image' ? tIn('workflow', '图片') : kind === 'video' ? tIn('workflow', '视频') : tIn('workflow', '文本');
+  if (kind === 'image') return tIn('workflow', '图片');
+  if (kind === 'video') return tIn('workflow', '视频');
+  if (kind === 'film') return tIn('workflow', '成片');
+  return tIn('workflow', '文本');
 }
 
 export const FILM_LIMITS = {
@@ -22,6 +29,8 @@ export const FILM_LIMITS = {
   edges: 200,
   text: 8000,
   title: 120,
+  /** 一次拆分镜最多这么多段。再多就只取前面，并告诉用户。 */
+  boardShots: 12,
   imageRefs: 4,
   chatSeconds: { min: 3, max: 10 },
   taskSeconds: { min: 3, max: 15 },
@@ -40,6 +49,13 @@ export interface FilmParams {
   duration?: number;
   resolution?: string;
   imageSize?: string;
+  /** 成片上选的视频模型公开别名。空着用账号默认。 */
+  modelId?: string;
+  /** 拆分镜时的目标总时长，秒。 */
+  targetSeconds?: number;
+  /** 有视频之后的入点、出点，秒。没填就从头播到生成时长。 */
+  trimIn?: number;
+  trimOut?: number;
 }
 
 export interface FilmNode {
@@ -82,6 +98,30 @@ export type FilmPlan =
   | { ok: true; kind: 'text'; prompt: string; notice?: string }
   | { ok: false; reason: string };
 
+export interface FilmAssemblyShot {
+  node: FilmNode;
+  index: number;
+  /** 拼进成片的长度。有视频并且裁过时是出点减入点，否则是生成时长。 */
+  duration: number;
+  /** 从源视频的这一秒开始播。没裁就是 0。 */
+  trimIn: number;
+}
+
+export interface FilmBoardShot {
+  prompt: string;
+  seconds: number;
+}
+
+export interface FilmBoardAssignment {
+  write: { id: string; prompt: string; seconds: number }[];
+  add: FilmBoardShot[];
+  clear: string[];
+}
+
+export type FilmAssemblyPlan =
+  | { ok: true; shots: FilmAssemblyShot[]; ratio: '16:9' | '9:16'; width: number; height: number }
+  | { ok: false; reason: string };
+
 export interface FilmCanvasProject {
   id: string;
   title: string;
@@ -92,11 +132,14 @@ export interface FilmCanvasProject {
   edges: FilmEdge[];
 }
 
+/** 卡片实际宽高。视频卡片含提示词、时长和生成按钮，空卡就有差不多 500 高，不能按 280 去排。 */
 const NODE_SIZE: Record<FilmNodeKind, { width: number; height: number }> = {
-  image: { width: 244, height: 265 },
-  video: { width: 180, height: 280 },
-  text: { width: 320, height: 220 },
+  image: { width: 320, height: 360 },
+  video: { width: 320, height: 500 },
+  text: { width: 320, height: 280 },
+  film: { width: 320, height: 640 },
 };
+const PLACE_GAP = 48;
 
 function newFilmId(prefix: string): string {
   return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
@@ -148,6 +191,7 @@ export function filmRefs(nodes: FilmNode[], edges: FilmEdge[], nodeId: string): 
   let images = 0;
   let videos = 0;
   let texts = 0;
+  let films = 0;
   const refs: FilmRef[] = [];
   for (const edge of edges) {
     if (edge.to !== nodeId || edge.from === nodeId || seen.has(edge.from)) continue;
@@ -156,6 +200,7 @@ export function filmRefs(nodes: FilmNode[], edges: FilmEdge[], nodeId: string): 
     seen.add(node.id);
     if (node.kind === 'image') refs.push({ token: `@图片${++images}`, node });
     else if (node.kind === 'video') refs.push({ token: `@视频${++videos}`, node });
+    else if (node.kind === 'film') refs.push({ token: `@成片${++films}`, node });
     else refs.push({ token: `@文本${++texts}`, node });
   }
   return refs;
@@ -173,9 +218,84 @@ function imageRefs(refs: FilmRef[]): FilmNode[] {
   return refs.filter(ref => ref.node.kind === 'image').map(ref => ref.node);
 }
 
+function roundTenth(value: number): number {
+  return Math.round(value * 10) / 10;
+}
+
+/** 有视频并且入点出点成对时，只播这一段。不成对就从头播到生成时长。 */
+export function filmShotSpan(node: FilmNode): { start: number; length: number } {
+  const planned = node.params.duration ?? 4;
+  const start = node.params.trimIn;
+  const end = node.params.trimOut;
+  const pair = typeof start === 'number' && typeof end === 'number'
+    && start >= 0 && start < 30 && end > start && end <= 30 && end - start >= 0.3 && end - start <= 30;
+  if (!pair) return { start: 0, length: planned };
+  return { start: roundTenth(start), length: roundTenth(end - start) };
+}
+
+/** 连进成片的视频按连线顺序成为分镜。图片和文本不计入，也不算失败。 */
+export function planFilmAssembly(node: FilmNode, nodes: FilmNode[], edges: FilmEdge[]): FilmAssemblyPlan {
+  if (node.kind !== 'film') return { ok: false, reason: t('只有成片节点能合成视频。') };
+  const shots = filmRefs(nodes, edges, node.id)
+    .filter(ref => ref.node.kind === 'video')
+    .map((ref, index) => {
+      const hasMedia = !!(ref.node.mediaUrl || ref.node.mediaBlob);
+      const span = filmShotSpan(ref.node);
+      return {
+        node: ref.node,
+        index: index + 1,
+        duration: hasMedia ? span.length : (ref.node.params.duration ?? 4),
+        trimIn: hasMedia ? span.start : 0,
+      };
+    });
+  if (shots.length < 2) {
+    return { ok: false, reason: t('成片至少要连入 2 段视频。一段几秒的视频用对话框就能做。') };
+  }
+  const missing = shots.find(shot => !shot.node.mediaUrl && !shot.node.mediaBlob);
+  if (missing) {
+    return { ok: false, reason: t('分镜 {index}「{title}」还没有视频。', { index: missing.index, title: missing.node.title || kindTitle('video') }) };
+  }
+  const ratio = node.params.ratio === '16:9' ? '16:9' : '9:16';
+  return {
+    ok: true,
+    shots,
+    ratio,
+    width: ratio === '16:9' ? 1280 : 720,
+    height: ratio === '16:9' ? 720 : 1280,
+  };
+}
+
+/** 成片上还没有视频、但已经写了提示词的分镜。已有视频的分镜不重跑。 */
+export function filmShotsToGenerate(node: FilmNode, nodes: FilmNode[], edges: FilmEdge[]): FilmNode[] {
+  return filmRefs(nodes, edges, node.id)
+    .filter(ref => ref.node.kind === 'video' && !ref.node.mediaUrl && !ref.node.mediaBlob && ref.node.prompt.trim())
+    .map(ref => ref.node);
+}
+
+/** 还有分镜既没视频也没提示词时，不能开始生成。否则会先花掉已写好的那几段，再因为空的那段拼不成。 */
+export function filmHeldReason(node: FilmNode, nodes: FilmNode[], edges: FilmEdge[]): string {
+  if (node.kind !== 'film') return '';
+  const shots = filmRefs(nodes, edges, node.id)
+    .filter(ref => ref.node.kind === 'video')
+    .map((ref, index) => ({ node: ref.node, index: index + 1 }));
+  if (shots.length < 2) {
+    const plan = planFilmAssembly(node, nodes, edges);
+    return plan.ok ? '' : plan.reason;
+  }
+  const missing = shots.find(shot => !shot.node.mediaUrl && !shot.node.mediaBlob && !shot.node.prompt.trim());
+  if (!missing) return '';
+  const label = t('分镜 {index}', { index: missing.index });
+  return missing.node.title === label
+    ? t('先给分镜 {index} 写提示词，或上传一段视频。', { index: missing.index })
+    : t('先给分镜 {index}「{title}」写提示词，或上传一段视频。', { index: missing.index, title: missing.node.title });
+}
+
 export function planFilmGeneration(node: FilmNode, nodes: FilmNode[], edges: FilmEdge[], videoMode: FilmVideoMode): FilmPlan {
+  if (node.kind === 'film') {
+    return { ok: false, reason: t('成片由连入的分镜在本机拼接，不单独生成。') };
+  }
   const refs = filmRefs(nodes, edges, node.id);
-  const prompt = composeFilmPrompt(node, refs);
+  const prompt = node.kind === 'video' ? filmStoryPrompt(node, nodes, edges) : composeFilmPrompt(node, refs);
   if (node.kind === 'text') {
     if (!node.prompt.trim()) return { ok: false, reason: t('这个节点还没有提示词。') };
     const watches = refs.some(ref => ref.node.kind !== 'text');
@@ -220,13 +340,60 @@ export function planFilmGeneration(node: FilmNode, nodes: FilmNode[], edges: Fil
   if (!Number.isInteger(seconds) || seconds < limits.min || seconds > limits.max) {
     return { ok: false, reason: t('视频时长要在 {min} 到 {max} 秒之间，这个节点写了 {seconds} 秒。', { min: limits.min, max: limits.max, seconds }) };
   }
-  const ratio = node.params.ratio || '9:16';
+  const fed = filmFedBy(node.id, nodes, edges);
+  const ratio = fed ? (fed.params.ratio === '16:9' ? '16:9' : '9:16') : (node.params.ratio || '9:16');
   if (ratio !== '16:9' && ratio !== '9:16') return { ok: false, reason: t('视频比例只能是 16:9 或 9:16。') };
   const resolution = node.params.resolution || '720p';
   if (!FILM_VIDEO_RESOLUTIONS.includes(resolution as typeof FILM_VIDEO_RESOLUTIONS[number])) {
     return { ok: false, reason: t('不支持这个视频清晰度。') };
   }
   return { ok: true, kind: 'video', prompt, seconds, ratio, resolution, frame: pictures[0] };
+}
+
+/** 连进成片的分镜把整条片子和前面几段带上，后面一段才知道前面演了什么。 */
+export function filmStoryPrompt(node: FilmNode, nodes: FilmNode[], edges: FilmEdge[]): string {
+  const own = composeFilmPrompt(node, filmRefs(nodes, edges, node.id));
+  const film = filmFedBy(node.id, nodes, edges);
+  if (!film) return own;
+  const shots = filmRefs(nodes, edges, film.id).filter(ref => ref.node.kind === 'video');
+  const index = shots.findIndex(ref => ref.node.id === node.id);
+  const earlier = shots.slice(Math.max(0, index - 3), Math.max(0, index))
+    .map(ref => asText(ref.node.prompt.trim(), 120))
+    .filter(Boolean);
+  const idea = asText(film.content.trim(), 400);
+  const lines: string[] = [];
+  if (idea) lines.push(t('整条片子：{idea}', { idea }));
+  if (earlier.length) lines.push(t('前面的分镜：{shots}', { shots: earlier.join(' / ') }));
+  if (own) lines.push(own);
+  return lines.join('\n');
+}
+
+/** 这段视频如果连进了成片，比例跟成片走，避免一段横屏被塞进竖屏成片。 */
+export function filmFedBy(nodeId: string, nodes: FilmNode[], edges: FilmEdge[]): FilmNode | undefined {
+  const byId = new Map(nodes.map(node => [node.id, node]));
+  for (const edge of edges) {
+    if (edge.from !== nodeId) continue;
+    const target = byId.get(edge.to);
+    if (target?.kind === 'film') return target;
+  }
+  return undefined;
+}
+
+/** 只交换两条视频连线的先后，文本和图片连线留在原地。到头了就不动。 */
+export function reorderFilmShot(nodes: FilmNode[], edges: FilmEdge[], filmId: string, shotId: string, direction: -1 | 1): FilmEdge[] | undefined {
+  const videos = new Set(nodes.filter(node => node.kind === 'video').map(node => node.id));
+  const indexes = edges.reduce<number[]>((list, edge, index) => {
+    if (edge.to === filmId && videos.has(edge.from)) list.push(index);
+    return list;
+  }, []);
+  const place = indexes.findIndex(index => edges[index].from === shotId);
+  const target = place + direction;
+  if (place < 0 || target < 0 || target >= indexes.length) return undefined;
+  const next = edges.slice();
+  const from = indexes[place];
+  const to = indexes[target];
+  [next[from], next[to]] = [next[to], next[from]];
+  return next;
 }
 
 export function connectFilm(edges: FilmEdge[], from: string, to: string): FilmEdge[] {
@@ -266,7 +433,35 @@ function readParams(value: unknown, kind: FilmNodeKind): FilmParams {
     params.ratio ||= '9:16';
     params.imageSize ||= '1K';
   }
+  if (kind === 'film') params.ratio ||= '9:16';
+  if (kind === 'film' && typeof source.modelId === 'string' && ID_PATTERN.test(source.modelId)) params.modelId = source.modelId;
+  const targetSeconds = typeof source.targetSeconds === 'number' ? source.targetSeconds : Number(source.targetSeconds);
+  if (kind === 'film' && Number.isInteger(targetSeconds) && targetSeconds >= 6 && targetSeconds <= 180) params.targetSeconds = targetSeconds;
+  const trimIn = typeof source.trimIn === 'number' ? source.trimIn : Number(source.trimIn);
+  const trimOut = typeof source.trimOut === 'number' ? source.trimOut : Number(source.trimOut);
+  if (kind === 'video' && Number.isFinite(trimIn) && Number.isFinite(trimOut) && trimIn >= 0 && trimIn < 30 && trimOut > trimIn && trimOut <= 30 && trimOut - trimIn >= 0.3) {
+    params.trimIn = roundTenth(trimIn);
+    params.trimOut = roundTenth(trimOut);
+  }
   return params;
+}
+
+/** 把拆好的分镜填进还没有视频的空位。已有视频的分镜不动。多出来的去新建，多出来的空位只删提示词也是空的。 */
+export function assignFilmBoard(filmId: string, nodes: FilmNode[], edges: FilmEdge[], board: FilmBoardShot[]): FilmBoardAssignment {
+  const slots = filmRefs(nodes, edges, filmId)
+    .filter(ref => ref.node.kind === 'video' && !ref.node.mediaUrl && !ref.node.mediaBlob)
+    .map(ref => ref.node);
+  const usable = board.slice(0, FILM_LIMITS.boardShots);
+  const write = usable.slice(0, slots.length).map((shot, index) => ({
+    id: slots[index].id,
+    prompt: shot.prompt,
+    seconds: shot.seconds,
+  }));
+  return {
+    write,
+    add: usable.slice(slots.length),
+    clear: slots.slice(usable.length).filter(node => !node.prompt.trim()).map(node => node.id),
+  };
 }
 
 function tooLong(value: unknown): boolean {
@@ -286,7 +481,7 @@ export function importFilmGraph(raw: unknown): FilmGraph {
     if (!item || typeof item !== 'object') continue;
     const source = item as Record<string, unknown>;
     const kind = source.kind;
-    if (kind !== 'image' && kind !== 'video' && kind !== 'text') continue;
+    if (kind !== 'image' && kind !== 'video' && kind !== 'text' && kind !== 'film') continue;
     const meta = source.meta && typeof source.meta === 'object' ? source.meta as Record<string, unknown> : {};
     const settings = meta.settings && typeof meta.settings === 'object' ? meta.settings as Record<string, unknown> : {};
     if (tooLong(source.prompt) || tooLong(meta.prompt) || tooLong(source.content) || tooLong(meta.content)) {
@@ -396,5 +591,133 @@ export function exportFilmGraph(graph: FilmGraph): { __canvas: 'da-ai-canvas'; v
       },
     })),
     edges: graph.edges.map(edge => ({ id: edge.id, from: edge.from, to: edge.to })),
+  };
+}
+
+/** 新建画布直接摆好两段分镜和成片。完整视频由多段拼成，不是一次生成。 */
+export function createStarterFilmProject(title = ''): FilmCanvasProject {
+  const project = createFilmProject(title || t('未命名画布'));
+  const video = NODE_SIZE.video;
+  const filmSize = NODE_SIZE.film;
+  const first = createFilmNode('video', 72, 48);
+  const second = createFilmNode('video', 72, first.y + video.height + PLACE_GAP);
+  const stackHeight = second.y + video.height - first.y;
+  const film = createFilmNode(
+    'film',
+    first.x + video.width + PLACE_GAP,
+    first.y + (stackHeight - filmSize.height) / 2,
+  );
+  first.title = t('分镜 1');
+  second.title = t('分镜 2');
+  return {
+    ...project,
+    nodes: [first, second, film],
+    edges: [
+      { id: newFilmId('edge'), from: first.id, to: film.id },
+      { id: newFilmId('edge'), from: second.id, to: film.id },
+    ],
+  };
+}
+
+export function duplicateFilmProject(project: FilmCanvasProject, title: string): FilmCanvasProject {
+  const now = Date.now();
+  const cleanTitle = asText(title.trim(), 100) || t('未命名画布');
+  return {
+    id: newFilmId('film'),
+    title: cleanTitle,
+    createdAt: now,
+    updatedAt: now,
+    version: 1,
+    nodes: project.nodes.map(node => ({
+      ...node,
+      params: { ...node.params },
+      mediaBlob: undefined,
+      status: node.status === 'running' ? 'idle' : node.status,
+      error: node.status === 'running' ? undefined : node.error,
+    })),
+    edges: project.edges.map(edge => ({ ...edge })),
+  };
+}
+
+export function newFilmEdgeId(): string {
+  return newFilmId('edge');
+}
+
+export function canConnectFilm(connection: Pick<Connection, 'source' | 'target'>, edges: Pick<Edge, 'source' | 'target'>[]): boolean {
+  const { source, target } = connection;
+  if (!source || !target || source === target || edges.length >= FILM_LIMITS.edges) return false;
+  return !edges.some(edge => edge.source === source && edge.target === target);
+}
+
+export function vacantFilmPosition(
+  nodes: Array<Pick<Node, 'position'> & { dimensions?: { width?: number; height?: number }; data?: { kind?: FilmNodeKind } }>,
+  anchor?: XYPosition,
+  kind: FilmNodeKind = 'image',
+): XYPosition {
+  const mine = NODE_SIZE[kind];
+  const x = anchor?.x ?? 80;
+  let y = anchor?.y ?? 60;
+  const ordered = [...nodes].sort((a, b) => a.position.y - b.position.y || a.position.x - b.position.x);
+  for (let pass = 0; pass < ordered.length + 1; pass++) {
+    const hit = ordered.find(node => {
+      const box = NODE_SIZE[node.data?.kind ?? 'text'];
+      const width = Math.max(box.width, node.dimensions?.width || 0);
+      const height = Math.max(box.height, node.dimensions?.height || 0);
+      const clearX = x + mine.width + PLACE_GAP <= node.position.x || node.position.x + width + PLACE_GAP <= x;
+      const clearY = y + mine.height + PLACE_GAP <= node.position.y || node.position.y + height + PLACE_GAP <= y;
+      return !clearX && !clearY;
+    });
+    if (!hit) break;
+    const box = NODE_SIZE[hit.data?.kind ?? 'text'];
+    y = hit.position.y + Math.max(box.height, hit.dimensions?.height || 0) + PLACE_GAP;
+  }
+  return { x: Math.round(x), y: Math.round(y) };
+}
+
+export function toFlowNodes(nodes: FilmNode[]): Node<FilmNode>[] {
+  return nodes.map(node => ({
+    id: node.id,
+    type: node.kind,
+    position: { x: node.x, y: node.y },
+    data: { ...node, params: { ...node.params } },
+  }));
+}
+
+export function toFlowEdges(edges: FilmEdge[]): Edge[] {
+  return edges.map(edge => ({
+    id: edge.id,
+    source: edge.from,
+    target: edge.to,
+  }));
+}
+
+export function snapshotFilmGraph(flowNodes: Node<FilmNode>[], flowEdges: Edge[]): FilmGraph {
+  return {
+    nodes: flowNodes.map(item => {
+      const data = item.data;
+      const x = Math.min(100000, Math.max(-100000, Math.round(item.position.x)));
+      const y = Math.min(100000, Math.max(-100000, Math.round(item.position.y)));
+      const mediaUrl = keptFilmMedia(data.mediaUrl);
+      return {
+        id: item.id,
+        kind: data.kind,
+        title: asText(data.title, FILM_LIMITS.title) || kindTitle(data.kind),
+        x,
+        y,
+        width: data.width || NODE_SIZE[data.kind].width,
+        height: data.height || NODE_SIZE[data.kind].height,
+        prompt: asText(data.prompt, FILM_LIMITS.text),
+        content: asText(data.content, FILM_LIMITS.text),
+        ...(mediaUrl ? { mediaUrl } : {}),
+        ...(data.status && data.status !== 'idle' ? { status: data.status } : {}),
+        ...(data.error ? { error: asText(data.error, 500) } : {}),
+        params: { ...data.params },
+      };
+    }),
+    edges: flowEdges.map(edge => ({
+      id: edge.id,
+      from: edge.source,
+      to: edge.target,
+    })),
   };
 }

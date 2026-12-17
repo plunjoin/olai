@@ -46,6 +46,8 @@ export interface Shot {
   id: string;
   number: number;
   duration: number;           // 秒
+  /** 从源视频的这一秒开始播。没填就从头播。 */
+  trimIn?: number;
   framing: string;            // 景别和机位
   cameraMovement: string;     // 镜头运动
   sceneDescription: string;   // 场景描述

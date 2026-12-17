@@ -46,7 +46,7 @@
             </header>
             <div class="film-preview">
               <img v-if="node.kind === 'image' && preview(node)" :src="preview(node)" :alt="node.title" />
-              <video v-else-if="node.kind === 'video' && preview(node)" :src="preview(node)" controls />
+              <video v-else-if="(node.kind === 'video' || node.kind === 'film') && preview(node)" :src="preview(node)" controls />
               <p v-else-if="node.kind === 'text'">{{ node.content || node.prompt }}</p>
               <span v-else>{{ kindLabel(node.kind) }}</span>
             </div>
@@ -59,6 +59,7 @@
         <template v-if="selected">
           <label>{{ t('名称') }}<input v-model="selected.title" maxlength="120" @change="commit" /></label>
           <label>{{ t('提示词') }}<textarea v-model="selected.prompt" rows="5" maxlength="8000" @change="commit" /></label>
+          <p v-if="selected.kind === 'film'" class="film-hint">{{ t('成片由连入的分镜在本机拼接，不单独生成。') }}</p>
           <label v-if="selected.kind === 'text'">{{ t('正文') }}<textarea v-model="selected.content" rows="6" maxlength="8000" @change="commit" /></label>
           <p v-if="selected.kind === 'text'" class="film-hint">{{ t('连入的文本会拼进下游提示词。') }}</p>
           <label v-if="selected.kind !== 'text'">{{ t('比例') }}
@@ -81,8 +82,8 @@
           <p v-if="notice" class="film-notice">{{ notice }}</p>
           <p v-if="selected.error" class="film-error">{{ selected.error }}</p>
           <div class="film-actions">
-            <button v-if="selected.kind !== 'text'" type="button" :disabled="running || uploading" @click="pickMedia">{{ uploading ? t('正在上传媒体') : t('选择本机文件') }}</button>
-            <button type="button" class="workflow-action-primary" :disabled="running || uploading" @click="runSelected">{{ running ? t('生成中') : t('生成这个节点') }}</button>
+            <button v-if="selected.kind !== 'text' && selected.kind !== 'film'" type="button" :disabled="running || uploading" @click="pickMedia">{{ uploading ? t('正在上传媒体') : t('选择本机文件') }}</button>
+            <button v-if="selected.kind !== 'film'" type="button" class="workflow-action-primary" :disabled="running || uploading" @click="runSelected">{{ running ? t('生成中') : t('生成这个节点') }}</button>
             <button v-if="running" type="button" @click="cancelRun">{{ t('取消') }}</button>
             <button v-if="selected.mediaBlob || selected.mediaUrl" type="button" @click="downloadSelected">{{ t('下载') }}</button>
             <button type="button" class="wf-danger-button" @click="removeSelected">{{ t('删除节点') }}</button>
@@ -143,14 +144,17 @@ let runController: AbortController | null = null;
 const selected = computed(() => graph.nodes.find(node => node.id === selectedId.value) || null);
 const incoming = computed(() => selected.value ? filmRefs(graph.nodes, graph.edges, selected.value.id) : []);
 const worldStyle = computed(() => ({ transform: `translate(${view.x}px, ${view.y}px) scale(${view.scale})` }));
-const ratioOptions = computed(() => (selected.value?.kind === 'video' ? FILM_VIDEO_RATIOS : FILM_IMAGE_RATIOS).map(value => ({ value, label: value })));
+const ratioOptions = computed(() => (selected.value?.kind === 'video' || selected.value?.kind === 'film' ? FILM_VIDEO_RATIOS : FILM_IMAGE_RATIOS).map(value => ({ value, label: value })));
 const sizeOptions = FILM_IMAGE_SIZES.map(value => ({ value, label: value }));
 const resolutionOptions = FILM_VIDEO_RESOLUTIONS.map(value => ({ value, label: value }));
 const mediaAccept = computed(() => (selected.value?.kind === 'video' ? VIDEO_FILES : IMAGE_FILES).join(','));
 let alive = true;
 
 function kindLabel(kind: FilmNodeKind) {
-  return kind === 'image' ? tIn('workflow', '图片') : kind === 'video' ? tIn('workflow', '视频') : tIn('workflow', '文本');
+  if (kind === 'image') return tIn('workflow', '图片');
+  if (kind === 'video') return tIn('workflow', '视频');
+  if (kind === 'film') return tIn('workflow', '成片');
+  return tIn('workflow', '文本');
 }
 function commit() {
   emit('change', { ...props.project, nodes: graph.nodes.map(copyNode), edges: graph.edges.map(edge => ({ ...edge })) });

@@ -1,0 +1,497 @@
+<template>
+  <article class="canvas-card video-canvas-card" :class="[`is-${data.kind}`, { 'is-running': running }]">
+    <Handle type="target" :position="Position.Left" />
+
+    <h2>
+      <component :is="kindIcon" :size="17" />
+      <span :title="title">{{ title }}</span>
+      <button type="button" class="video-node-icon nodrag nopan" :aria-label="t('重命名')" :title="t('重命名')" @click="renameNode">
+        <Pencil :size="14" />
+      </button>
+      <GripHorizontal :size="17" />
+    </h2>
+
+    <div v-if="incoming.length && data.kind !== 'film'" class="video-node-refs nodrag nopan">
+      <span v-for="refItem in incoming" :key="refItem.node.id" class="video-ref-chip">
+        <code>{{ refItem.token }}</code>
+        <span>{{ refItem.node.title }}</span>
+        <button type="button" :aria-label="t('移除参考：{title}', { title: refItem.node.title })" @click="emit('disconnect', refItem.node.id)">
+          <X :size="12" />
+        </button>
+      </span>
+    </div>
+
+    <template v-if="data.kind === 'image'">
+      <div v-if="displayUrl" class="video-node-media nodrag nopan">
+        <button type="button" class="canvas-thumbnail" :aria-label="t('预览原图：{title}', { title })" @click.stop="previewOpen = true">
+          <img :src="displayUrl" :alt="title" draggable="false" />
+        </button>
+        <div class="canvas-row">
+          <button type="button" :disabled="busy" @click="emit('upload', id)">{{ t('替换') }}</button>
+          <button type="button" :disabled="busy" :title="t('从我的库选择图片')" :aria-label="t('从我的库选择图片')" @click="emit('library', id)">
+            <Library :size="15" />
+          </button>
+          <button type="button" :title="t('下载')" :aria-label="t('下载')" @click="emit('download', id)">
+            <Download :size="15" />
+          </button>
+        </div>
+      </div>
+      <div v-else class="canvas-placeholder is-compact nodrag nopan">
+        <button type="button" :disabled="busy" @click="emit('upload', id)"><Upload :size="14" />{{ t('上传图片') }}</button>
+        <button type="button" :disabled="busy" @click="emit('library', id)"><Library :size="14" />{{ t('从我的库选择图片') }}</button>
+      </div>
+    </template>
+
+    <template v-else-if="data.kind === 'video'">
+      <div v-if="displayUrl" class="video-node-media nodrag nopan">
+        <video :src="displayUrl" controls playsinline class="video-node-player" />
+        <div class="canvas-row">
+          <button type="button" :disabled="busy" @click="emit('upload', id)">{{ t('替换视频') }}</button>
+          <button type="button" :disabled="busy" @click="emit('duplicate', id)">{{ t('复制分镜') }}</button>
+          <button type="button" :title="t('下载')" :aria-label="t('下载')" @click="emit('download', id)">
+            <Download :size="15" />
+          </button>
+        </div>
+      </div>
+    </template>
+
+    <template v-else-if="data.kind === 'film'">
+      <div v-if="displayUrl" class="video-node-media nodrag nopan">
+        <video :src="displayUrl" controls playsinline class="video-node-player" />
+        <div class="canvas-row">
+          <button type="button" :title="t('下载')" :aria-label="t('下载')" @click="emit('download', id)">
+            <Download :size="15" />{{ t('下载成片') }}
+          </button>
+        </div>
+      </div>
+      <label class="video-node-field nodrag nopan nowheel">
+        <span>{{ t('这条片子讲什么') }}</span>
+        <textarea
+          v-model="data.content"
+          rows="2"
+          maxlength="8000"
+          :placeholder="t('一句话讲完整条片子。拆分镜只填提示词，不会开始生成。')"
+          @focus="emit('editing', true)"
+          @blur="emit('editing', false)"
+        />
+      </label>
+      <div class="canvas-parameter nodrag nopan">
+        <span>{{ t('目标时长') }}</span>
+        <input
+          class="video-duration-input"
+          type="number"
+          min="6"
+          max="180"
+          step="1"
+          :value="data.params.targetSeconds ?? 16"
+          :aria-label="t('目标时长（秒）')"
+          @change="setTargetSeconds"
+        />
+      </div>
+      <div v-if="videoModels.length" class="canvas-parameter nodrag nopan">
+        <span>{{ t('生成模型') }}</span>
+        <Select
+          :model-value="data.params.modelId || ''"
+          :aria-label="t('选择生成模型')"
+          :options="[{ value: '', label: t('默认模型') }, ...videoModels.map(model => ({ value: model.id, label: model.name }))]"
+          @update:model-value="setModel"
+        />
+      </div>
+      <p v-if="selectedModel" class="video-film-note">{{ modelPriceLabel(selectedModel) }}</p>
+      <div class="canvas-row nodrag nopan">
+        <button type="button" :disabled="busy || !data.content.trim()" @click="emit('board', id)">{{ t('拆成这些分镜') }}</button>
+      </div>
+      <p class="video-film-note">{{ t('按顺序拼成一段。用箭头调整先后。') }}</p>
+      <ol v-if="shots.length" class="video-film-shots nodrag nopan">
+        <li v-for="shot in shots" :key="shot.node.id">
+          <strong>{{ t('分镜 {index}', { index: shot.index }) }}</strong>
+          <span v-if="shotSummary(shot)">{{ shotSummary(shot) }}</span>
+          <em>{{ shotMark(shot) }}</em>
+          <span class="video-shot-actions">
+            <button type="button" :disabled="busy || shot.index === 1" :aria-label="t('上移')" @click="emit('reorder', shot.node.id, -1)"><ChevronUp :size="14" /></button>
+            <button type="button" :disabled="busy || shot.index === shots.length" :aria-label="t('下移')" @click="emit('reorder', shot.node.id, 1)"><ChevronDown :size="14" /></button>
+            <button type="button" :aria-label="t('移除参考：{title}', { title: shot.node.title })" @click="emit('disconnect', shot.node.id)"><X :size="12" /></button>
+          </span>
+        </li>
+      </ol>
+      <p v-else class="video-film-note">{{ t('还没有连入分镜。把视频节点连到这里。') }}</p>
+      <p v-if="shots.length" class="video-film-note">{{ t('共 {seconds} 秒', { seconds: totalSeconds }) }}</p>
+      <div class="canvas-row nodrag nopan">
+        <button type="button" :disabled="busy" @click="emit('addShot', id)"><Plus :size="14" />{{ t('添加分镜') }}</button>
+      </div>
+    </template>
+
+    <label v-if="data.kind === 'text'" class="video-node-field nodrag nopan nowheel">
+      <span>{{ t('正文') }}</span>
+      <textarea
+        v-model="data.content"
+        rows="4"
+        maxlength="8000"
+        :placeholder="t('连入下游节点时，正文会拼进下游提示词…')"
+        @focus="emit('editing', true)"
+        @blur="emit('editing', false)"
+      />
+    </label>
+
+    <label v-if="data.kind !== 'film'" class="video-node-field nodrag nopan nowheel">
+      <span>{{ t('提示词') }}</span>
+      <textarea
+        v-model="data.prompt"
+        rows="3"
+        maxlength="8000"
+        :placeholder="promptPlaceholder"
+        @focus="emit('editing', true)"
+        @blur="emit('editing', false)"
+      />
+    </label>
+
+    <template v-if="data.kind === 'image'">
+      <div class="canvas-parameter nodrag nopan">
+        <span>{{ t('图片比例') }}</span>
+        <Select
+          :model-value="data.params.ratio || '9:16'"
+          :aria-label="t('图片比例')"
+          :options="imageRatioOptions"
+          @update:model-value="setParam('ratio', $event)"
+        />
+      </div>
+      <div class="canvas-parameter nodrag nopan" role="group" :aria-label="t('清晰度')">
+        <span>{{ t('清晰度') }}</span>
+        <button
+          v-for="size in FILM_IMAGE_SIZES"
+          :key="size"
+          type="button"
+          :aria-pressed="(data.params.imageSize || '1K') === size"
+          @click="setParam('imageSize', size)"
+        >{{ size }}</button>
+      </div>
+    </template>
+
+    <template v-else-if="data.kind === 'film'">
+      <div class="canvas-parameter nodrag nopan" role="group" :aria-label="t('成片比例')">
+        <span>{{ t('成片比例') }}</span>
+        <button
+          v-for="ratio in FILM_VIDEO_RATIOS"
+          :key="ratio"
+          type="button"
+          :aria-pressed="(data.params.ratio || '9:16') === ratio"
+          @click="setFilmRatio(ratio)"
+        >{{ ratio }}</button>
+      </div>
+    </template>
+
+    <template v-else-if="data.kind === 'video'">
+      <div v-if="!displayUrl" class="canvas-row nodrag nopan">
+        <button type="button" :disabled="busy" @click="emit('upload', id)"><Upload :size="14" />{{ t('上传视频') }}</button>
+      </div>
+      <p v-if="fedFilm" class="video-film-note">{{ t('比例跟成片 {ratio}', { ratio: fedFilm.params.ratio === '16:9' ? '16:9' : '9:16' }) }}</p>
+      <div v-else class="canvas-parameter nodrag nopan" role="group" :aria-label="t('比例')">
+        <span>{{ t('比例') }}</span>
+        <button
+          v-for="ratio in FILM_VIDEO_RATIOS"
+          :key="ratio"
+          type="button"
+          :aria-pressed="(data.params.ratio || '9:16') === ratio"
+          @click="setParam('ratio', ratio)"
+        >{{ ratio }}</button>
+      </div>
+      <div class="canvas-parameter nodrag nopan">
+        <span>{{ t('时长（秒）') }}</span>
+        <input
+          class="video-duration-input"
+          type="number"
+          :min="durationLimits.min"
+          :max="durationLimits.max"
+          step="1"
+          :value="data.params.duration ?? 4"
+          :aria-label="t('时长（秒）')"
+          @change="setDuration"
+        />
+        <Select
+          :model-value="data.params.resolution || '720p'"
+          :aria-label="t('清晰度')"
+          :options="videoResolutionOptions"
+          @update:model-value="setParam('resolution', $event)"
+        />
+      </div>
+      <div v-if="displayUrl" class="canvas-parameter nodrag nopan">
+        <span>{{ t('入点') }}</span>
+        <input
+          class="video-duration-input"
+          type="number"
+          min="0"
+          max="29.7"
+          step="0.1"
+          :value="data.params.trimIn ?? 0"
+          :aria-label="t('入点')"
+          @change="setTrim('trimIn', $event)"
+        />
+        <span>{{ t('出点') }}</span>
+        <input
+          class="video-duration-input"
+          type="number"
+          min="0.3"
+          max="30"
+          step="0.1"
+          :value="data.params.trimOut ?? (data.params.trimIn ?? 0) + (data.params.duration ?? 4)"
+          :aria-label="t('出点')"
+          @change="setTrim('trimOut', $event)"
+        />
+      </div>
+    </template>
+
+    <p v-if="blockReason" class="video-film-note" role="status">{{ blockReason }}</p>
+    <p v-else-if="ratioMismatch" class="video-film-note" role="status">{{ t('有分镜的比例和成片不一样，拼进去时会留边。') }}</p>
+    <p v-if="notice" class="video-node-notice" role="status">{{ notice }}</p>
+    <p v-if="data.error && !blockReason" class="canvas-error" role="status">{{ data.error }}</p>
+
+    <div class="canvas-row nodrag nopan">
+      <template v-if="data.kind === 'film'">
+        <button v-if="!running && pendingCount && !blockReason" type="button" class="canvas-primary" :disabled="uploading" @click="emit('assemble', id)">
+          <Play :size="15" />{{ t('先生成分镜，再合成') }}
+        </button>
+        <button v-else-if="!running" type="button" class="canvas-primary" :disabled="uploading || !assemblyReady" @click="emit('assemble', id)">
+          <Clapperboard :size="15" />{{ t('合成成片') }}
+        </button>
+        <button v-else type="button" class="video-cancel-btn" @click="emit('cancel', id)">
+          <LoaderCircle :size="15" class="spin" />{{ t('取消生成') }}
+        </button>
+      </template>
+      <template v-else-if="data.kind === 'video' && fedFilm">
+        <button v-if="!running" type="button" class="video-shot-side" :disabled="uploading || (!displayUrl && !data.prompt.trim())" @click="emit('run', id)">
+          <Play :size="15" />{{ displayUrl ? t('重做这一段') : t('先看这一段') }}
+        </button>
+        <button v-else type="button" class="video-cancel-btn" @click="emit('cancel', id)">
+          <LoaderCircle :size="15" class="spin" />{{ t('取消生成') }}
+        </button>
+      </template>
+      <template v-else>
+        <button v-if="!running" type="button" class="canvas-primary" :disabled="uploading" @click="emit('run', id)">
+          <Play :size="15" />{{ runLabel }}
+        </button>
+        <button v-else type="button" class="video-cancel-btn" @click="emit('cancel', id)">
+          <LoaderCircle :size="15" class="spin" />{{ t('取消生成') }}
+        </button>
+      </template>
+    </div>
+
+    <Handle type="source" :position="Position.Right" />
+  </article>
+
+  <Teleport v-if="previewOpen && displayUrl && data.kind === 'image'" to="body">
+    <dialog
+      ref="previewDialog"
+      class="canvas-preview workspace-redesign"
+      aria-labelledby="video-node-preview-title"
+      @keydown.stop
+      @keyup.stop
+      @click.self="previewDialog?.close()"
+      @close="previewOpen = false"
+    >
+      <header>
+        <h2 id="video-node-preview-title">{{ title }}</h2>
+        <button type="button" class="preview-close" autofocus :aria-label="t('关闭图片预览')" @click="previewDialog?.close()">
+          <X :size="18" aria-hidden="true" />
+        </button>
+      </header>
+      <div class="preview-viewport">
+        <img :src="displayUrl" :alt="title" />
+      </div>
+      <div class="preview-actions">
+        <button type="button" class="preview-download" @click="emit('download', id)">
+          <Download :size="16" aria-hidden="true" />{{ t('下载原图') }}
+        </button>
+      </div>
+    </dialog>
+  </Teleport>
+</template>
+
+<script setup lang="ts">
+import { computed, onBeforeUnmount, ref, watch } from 'vue';
+import { Handle, Position } from '@vue-flow/core';
+import { ChevronDown, ChevronUp, Clapperboard, Download, GripHorizontal, Image as ImageIcon, Library, LoaderCircle, Pencil, Play, Plus, Type, Upload, Video as VideoIcon, X } from 'lucide-vue-next';
+import Select from '../ui/Select.vue';
+import {
+  FILM_IMAGE_RATIOS, FILM_IMAGE_SIZES, FILM_LIMITS, FILM_VIDEO_RATIOS, FILM_VIDEO_RESOLUTIONS,
+  filmFedBy, filmHeldReason, filmShotSpan, filmShotsToGenerate, planFilmAssembly,
+  type FilmAssemblyShot, type FilmNode, type FilmRef, type FilmVideoMode,
+} from '../../lib/filmCanvas';
+import { modelPriceLabel } from '../../lib/modelPrices';
+import type { PublicModel } from '../../lib/types';
+import { promptAction } from '../../composables/dialog';
+import { t, tIn } from '../../lib/i18n';
+
+const props = defineProps<{
+  id: string;
+  data: FilmNode;
+  incoming: FilmRef[];
+  graphNodes: FilmNode[];
+  graphEdges: { id: string; from: string; to: string }[];
+  videoMode: FilmVideoMode;
+  previewBlob?: Blob;
+  uploading?: boolean;
+  notice?: string;
+  videoModels?: PublicModel[];
+}>();
+
+const emit = defineEmits<{
+  editing: [active: boolean];
+  disconnect: [fromId: string];
+  upload: [nodeId: string];
+  library: [nodeId: string];
+  download: [nodeId: string];
+  duplicate: [nodeId: string];
+  run: [nodeId: string];
+  assemble: [nodeId: string];
+  addShot: [nodeId: string];
+  board: [nodeId: string];
+  reorder: [nodeId: string, direction: -1 | 1];
+  cancel: [nodeId: string];
+}>();
+
+const running = computed(() => props.data.status === 'running');
+const busy = computed(() => running.value || !!props.uploading);
+const kindIcon = computed(() => {
+  if (props.data.kind === 'image') return ImageIcon;
+  if (props.data.kind === 'video') return VideoIcon;
+  if (props.data.kind === 'film') return Clapperboard;
+  return Type;
+});
+const title = computed(() => {
+  if (props.data.title) return props.data.title;
+  if (props.data.kind === 'image') return tIn('workflow', '图片');
+  if (props.data.kind === 'video') return tIn('workflow', '视频');
+  if (props.data.kind === 'film') return tIn('workflow', '成片');
+  return tIn('workflow', '文本');
+});
+const shots = computed<FilmAssemblyShot[]>(() => {
+  if (props.data.kind !== 'film') return [];
+  return props.incoming.filter(ref => ref.node.kind === 'video').map((ref, index) => {
+    const hasMedia = !!(ref.node.mediaUrl || ref.node.mediaBlob);
+    const span = filmShotSpan(ref.node);
+    return {
+      node: ref.node,
+      index: index + 1,
+      duration: hasMedia ? span.length : (ref.node.params.duration ?? 4),
+      trimIn: hasMedia ? span.start : 0,
+    };
+  });
+});
+const videoModels = computed(() => (props.videoModels || []).filter(model => model.kind === 'video' && model.id));
+const selectedModel = computed(() => videoModels.value.find(model => model.id === props.data.params.modelId));
+const pendingCount = computed(() => props.data.kind === 'film' ? filmShotsToGenerate(props.data, props.graphNodes, props.graphEdges).length : 0);
+const assemblyReady = computed(() => props.data.kind === 'film' && planFilmAssembly(props.data, props.graphNodes, props.graphEdges).ok);
+const totalSeconds = computed(() => shots.value.reduce((sum, shot) => sum + shot.duration, 0));
+function shotSummary(shot: FilmAssemblyShot) {
+  const prompt = shot.node.prompt.trim();
+  if (prompt) return prompt;
+  const label = t('分镜 {index}', { index: shot.index });
+  return shot.node.title !== label ? shot.node.title : '';
+}
+function shotMark(shot: FilmAssemblyShot) {
+  const seconds = t('{seconds} 秒', { seconds: shot.duration });
+  if (shot.node.mediaUrl || shot.node.mediaBlob) return `${seconds} · ${t('已有视频')}`;
+  if (!shot.node.prompt.trim()) return `${seconds} · ${t('还没有视频')}`;
+  return seconds;
+}
+const fedFilm = computed(() => props.data.kind === 'video' ? filmFedBy(props.data.id, props.graphNodes, props.graphEdges) : undefined);
+const blockReason = computed(() => {
+  if (props.data.kind !== 'film' || assemblyReady.value) return '';
+  return filmHeldReason(props.data, props.graphNodes, props.graphEdges);
+});
+const ratioMismatch = computed(() => {
+  if (props.data.kind !== 'film') return false;
+  const ratio = props.data.params.ratio === '16:9' ? '16:9' : '9:16';
+  return shots.value.some(shot => (shot.node.mediaUrl || shot.node.mediaBlob) && (shot.node.params.ratio === '16:9' ? '16:9' : '9:16') !== ratio);
+});
+const durationLimits = computed(() => props.videoMode === 'task' ? FILM_LIMITS.taskSeconds : FILM_LIMITS.chatSeconds);
+const imageRatioOptions = FILM_IMAGE_RATIOS.map(value => ({ value, label: value }));
+const videoResolutionOptions = FILM_VIDEO_RESOLUTIONS.map(value => ({ value, label: value }));
+
+const promptPlaceholder = computed(() => {
+  if (props.data.kind === 'image') return t('描述想生成的画面，连入图片可作参考…');
+  if (props.data.kind === 'video') return fedFilm.value ? t('这一段画面里发生什么') : t('描述视频画面与动作，可连入首帧图片或文本…');
+  return t('输入想法或要求，让 AI 生成文本正文…');
+});
+
+const runLabel = computed(() => {
+  if (props.data.kind === 'image') return t('生成图片');
+  if (props.data.kind === 'video') return t('生成视频');
+  return t('生成文本');
+});
+
+const blobUrl = ref('');
+watch(() => props.previewBlob, blob => {
+  if (blobUrl.value) URL.revokeObjectURL(blobUrl.value);
+  blobUrl.value = blob ? URL.createObjectURL(blob) : '';
+}, { immediate: true });
+
+onBeforeUnmount(() => {
+  if (blobUrl.value) URL.revokeObjectURL(blobUrl.value);
+});
+
+const displayUrl = computed(() => blobUrl.value || props.data.mediaUrl || '');
+
+const previewOpen = ref(false);
+const previewDialog = ref<HTMLDialogElement | null>(null);
+watch(previewDialog, el => { if (el && !el.open) el.showModal(); });
+
+async function renameNode() {
+  const next = await promptAction(t('重命名节点'), t('仅修改当前画布中的名称。'), title.value, t('名称'));
+  if (next) props.data.title = next;
+}
+
+function setParam(key: 'ratio' | 'imageSize' | 'resolution', value: string) {
+  props.data.params = { ...props.data.params, [key]: value };
+}
+
+function setFilmRatio(ratio: string) {
+  setParam('ratio', ratio);
+  for (const shot of shots.value) {
+    if (shot.node.mediaUrl || shot.node.mediaBlob) continue;
+    shot.node.params = { ...shot.node.params, ratio };
+  }
+}
+
+function setDuration(event: Event) {
+  const input = event.target as HTMLInputElement;
+  const value = Number(input.value);
+  if (!Number.isInteger(value) || value < durationLimits.value.min || value > durationLimits.value.max) {
+    input.value = String(props.data.params.duration ?? 4);
+    return;
+  }
+  props.data.params = { ...props.data.params, duration: value };
+}
+
+function setTargetSeconds(event: Event) {
+  const input = event.target as HTMLInputElement;
+  const value = Number(input.value);
+  if (!Number.isInteger(value) || value < 6 || value > 180) {
+    input.value = String(props.data.params.targetSeconds ?? 16);
+    return;
+  }
+  props.data.params = { ...props.data.params, targetSeconds: value };
+}
+
+function setModel(value: string) {
+  const modelId = videoModels.value.some(model => model.id === value) ? value : '';
+  const next = { ...props.data.params };
+  if (modelId) next.modelId = modelId;
+  else delete next.modelId;
+  props.data.params = next;
+}
+
+function setTrim(key: 'trimIn' | 'trimOut', event: Event) {
+  const input = event.target as HTMLInputElement;
+  const value = Math.round(Number(input.value) * 10) / 10;
+  const currentIn = props.data.params.trimIn ?? 0;
+  const currentOut = props.data.params.trimOut ?? currentIn + (props.data.params.duration ?? 4);
+  const nextIn = key === 'trimIn' ? value : currentIn;
+  const nextOut = key === 'trimOut' ? value : currentOut;
+  if (!Number.isFinite(value) || nextIn < 0 || nextIn >= 30 || nextOut > 30 || nextOut - nextIn < 0.3) {
+    input.value = String(key === 'trimIn' ? currentIn : currentOut);
+    return;
+  }
+  props.data.params = { ...props.data.params, trimIn: nextIn, trimOut: nextOut };
+}
+</script>

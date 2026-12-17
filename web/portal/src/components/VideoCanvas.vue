@@ -1,0 +1,389 @@
+﻿<template>
+  <section class="commerce-canvas video-canvas" :aria-label="t('视频画布')">
+    <header class="workspace-toolbar canvas-header">
+      <h1><button class="canvas-project" @click="projectMenu = true"><FolderOpen :size="18" /><span>{{ active.title }}</span><ChevronDown :size="16" /></button></h1>
+      <span class="canvas-save" role="status">{{ saveState === 'saving' ? t('保存中…') : saveState === 'failed' ? t('保存失败') : t('已自动保存') }}</span>
+      <div class="canvas-actions"><button :disabled="!undoStack.length" :aria-label="t('撤销')" @click="history(true)"><Undo2 :size="18" /></button><button :disabled="!redoStack.length" :aria-label="t('重做')" @click="history(false)"><Redo2 :size="18" /></button><button :disabled="!nodes.some(n => n.selected)" :aria-label="t('删除所选')" @click="removeSelected"><Trash2 :size="17" /></button></div>
+    </header>
+    <input ref="mediaInput" hidden type="file" accept="image/*,video/*" @change="attachMedia" />
+    <div class="canvas-stage" @dragover.prevent @drop.prevent="drop">
+      <div class="canvas-palette" role="toolbar" :aria-label="t('添加节点')">
+        <button v-for="tool in tools" :key="tool.kind" :draggable="true" @dragstart="drag($event, tool.kind)" @click="add(tool.kind)"><component :is="tool.icon" :size="19" />{{ tool.label }}</button>
+      </div>
+      <VueFlow v-if="loaded" :nodes-draggable="!busy" :nodes-connectable="!busy" :connection-mode="ConnectionMode.Strict" :is-valid-connection="validConnection" :delete-key-code="null" fit-view-on-init @connect="connect" @nodes-initialized="onMeasured">
+        <Background :gap="20" :size="1" pattern-color="#d6d5cf" />
+        <template #node-image="{ id, data }"><VideoCanvasNode :id="id" :data="data" :incoming="refs(id)" :graph-nodes="graphNodes()" :graph-edges="graphEdges()" :video-mode="videoMode" :preview-blob="data.mediaBlob" :uploading="uploadingId === id" @upload="chooseUpload" @library="chooseLibrary" @download="downloadNode" @run="runNode" @cancel="cancelNode" @disconnect="disconnect(id, $event)" /></template>
+        <template #node-video="{ id, data }"><VideoCanvasNode :id="id" :data="data" :incoming="refs(id)" :graph-nodes="graphNodes()" :graph-edges="graphEdges()" :video-mode="shotMode(data)" :preview-blob="data.mediaBlob" :uploading="uploadingId === id" @upload="chooseUpload" @download="downloadNode" @duplicate="duplicateNode" @run="runNode" @cancel="cancelNode" @disconnect="disconnect(id, $event)" /></template>
+        <template #node-text="{ id, data }"><VideoCanvasNode :id="id" :data="data" :incoming="refs(id)" :graph-nodes="graphNodes()" :graph-edges="graphEdges()" :video-mode="videoMode" @run="runNode" @cancel="cancelNode" @disconnect="disconnect(id, $event)" /></template>
+        <template #node-film="{ id, data }"><VideoCanvasNode :id="id" :data="data" :incoming="refs(id)" :graph-nodes="graphNodes()" :graph-edges="graphEdges()" :video-mode="videoMode" :video-models="videoModels" :preview-blob="data.mediaBlob" :notice="data.status === 'running' ? progress : ''" @download="downloadNode" @assemble="assembleFilm" @add-shot="addShot" @board="boardFilm" @reorder="(shotId, direction) => reorderShot(id, shotId, direction)" @cancel="cancelNode" @disconnect="disconnect(id, $event)" /></template>
+        <Controls :show-interactive="false" :show-zoom="false" :show-fit-view="false" position="bottom-left">
+          <ControlButton :aria-label="t('缩小画布')" :disabled="viewport.zoom <= 0.2" @click="zoomOut()"><Minus :size="17" /></ControlButton>
+          <ControlButton class="canvas-scale" :aria-label="t('恢复原始比例')" @click="zoomTo(1)">{{ Math.round(viewport.zoom * 100) }}%</ControlButton>
+          <ControlButton :aria-label="t('放大画布')" :disabled="viewport.zoom >= 2" @click="zoomIn()"><Plus :size="17" /></ControlButton>
+          <ControlButton :aria-label="t('适应画布')" :title="t('适应画布')" :disabled="!nodes.length" @click="fit"><Scan :size="18" /></ControlButton>
+        </Controls>
+        <MiniMap pannable zoomable :width="144" :height="92" />
+      </VueFlow>
+      <div v-if="activeLegacy" class="video-legacy-panel"><p>{{ t('这是旧版短片项目。') }}</p><button class="canvas-primary" @click="closeLegacy">{{ t('返回视频画布') }}</button><VideoWorkflow @exit="closeLegacy" /></div>
+    </div>
+    <footer>{{ t('在成片上添加分镜，用箭头调整顺序。按 Delete 删除。') }}</footer>
+    <VideoCanvasProjects v-if="projectMenu" :active="active" :projects="projects" :legacy-projects="legacyProjects" @close="projectMenu = false" @action="projectAction" @open-legacy="openLegacy" />
+    <CanvasLibrary v-if="libraryNode" @pick="pickLibrary" @close="libraryNode = ''" />
+  </section>
+</template>
+
+<script setup lang="ts">
+import { computed, nextTick, onMounted, onBeforeUnmount, ref } from 'vue';
+import { ConnectionMode, VueFlow, type Connection } from '@vue-flow/core';
+import { ControlButton, Controls } from '@vue-flow/controls';
+import { MiniMap } from '@vue-flow/minimap';
+import { Background } from '@vue-flow/background';
+import { ChevronDown, Clapperboard, FolderOpen, Image as ImageIcon, Minus, Plus, Redo2, Scan, Trash2, Type, Undo2, Video as VideoIcon } from 'lucide-vue-next';
+import { t } from '../lib/i18n';
+import { useVideoCanvasStore } from '../lib/videoCanvasStore';
+import { FILM_LIMITS, assignFilmBoard, canConnectFilm, createFilmNode, filmFedBy, filmHeldReason, filmRefs, filmShotsToGenerate, newFilmEdgeId, planFilmAssembly, planFilmGeneration, removeFilmNode, reorderFilmShot, vacantFilmPosition, type FilmBoardShot, type FilmNodeKind, type FilmNode } from '../lib/filmCanvas';
+import { generateImage, generateVideo, mediaOutputs, request, videoContent } from '../lib/api';
+import { uploadMedia, registerStoredBlob } from '../lib/mediaStorage';
+import { assembleWorkflowVideo } from '../lib/workflowAssemble';
+import { account, modelCatalog, status } from '../composables/studio';
+import { modelPriceLabel } from '../lib/modelPrices';
+import { confirmAction } from '../composables/dialog';
+import { downloadBlob, notify } from '../composables/ui';
+import VideoCanvasNode from './canvas/VideoCanvasNode.vue';
+import VideoCanvasProjects from './canvas/VideoCanvasProjects.vue';
+import VideoWorkflow from './VideoWorkflow.vue';
+import CanvasLibrary from './canvas/CanvasLibrary.vue';
+import type { Asset } from '../lib/types';
+import '../styles/canvas.css';
+import '@vue-flow/core/dist/style.css';
+import '@vue-flow/minimap/dist/style.css';
+
+const props = defineProps<{ userId?: string; videoMode?: 'chat' | 'task' }>();
+const store = useVideoCanvasStore(props.userId ?? null);
+const { flow, loaded, active, projects, legacyProjects, activeLegacy, saveState, undoStack, redoStack, history, onMeasured, change, rename, openLegacy, closeLegacy, beginRun, endRun, fit, focus } = store;
+const { nodes, edges, addEdges, removeEdges, setEdges, viewport, zoomIn, zoomOut, zoomTo } = flow;
+const videoMode = computed(() => props.videoMode === 'chat' || props.videoMode === 'task' ? props.videoMode : status.value.videoMode);
+const videoModels = computed(() => modelCatalog.value.filter(model => model.kind === 'video' && model.id));
+function filmAlias(node: FilmNode) {
+  const fed = node.kind === 'video' ? filmFedBy(node.id, graphNodes(), graphEdges()) : undefined;
+  const alias = fed?.params.modelId || '';
+  return videoModels.value.some(model => model.id === alias) ? alias : '';
+}
+function shotMode(node: FilmNode) {
+  const alias = filmAlias(node);
+  if (!alias) return videoMode.value;
+  return status.value.videoModeForModel?.[alias] || videoMode.value;
+}
+const projectMenu = ref(false); const libraryNode = ref(''); const uploadingId = ref(''); const mediaInput = ref<HTMLInputElement>(); const running = ref<AbortController | null>(null); const progress = ref('');
+const tools = [{ kind: 'image' as const, icon: ImageIcon, label: t('图片') }, { kind: 'video' as const, icon: VideoIcon, label: t('视频') }, { kind: 'text' as const, icon: Type, label: t('文本') }, { kind: 'film' as const, icon: Clapperboard, label: t('成片') }];
+const busy = computed(() => !!running.value || !!uploadingId.value);
+function graphNodes() { return nodes.value.map(n => n.data as FilmNode); }
+function graphEdges() { return edges.value.map(e => ({ id: e.id, from: e.source, to: e.target })); }
+function refs(id: string) { return filmRefs(graphNodes(), graphEdges(), id); }
+function soleFilm() {
+  const films = nodes.value.map(node => node.data as FilmNode).filter(node => node.kind === 'film');
+  return films.length === 1 ? films[0] : undefined;
+}
+function add(kind: FilmNodeKind, position?: { x: number; y: number }) {
+  const film = kind === 'video' ? soleFilm() : undefined;
+  if (film && !position) { addShot(film.id); return; }
+  const spot = position || vacantFilmPosition(nodes.value, undefined, kind);
+  const data = createFilmNode(kind, spot.x, spot.y);
+  if (kind === 'video') {
+    const count = nodes.value.filter(node => (node.data as FilmNode).kind === 'video').length + 1;
+    data.title = t('分镜 {index}', { index: count });
+    if (film?.params.ratio === '16:9' || film?.params.ratio === '9:16') data.params.ratio = film.params.ratio;
+  }
+  flow.addNodes({ id: data.id, type: kind, position: spot, data });
+  if (film) addEdges({ id: newFilmEdgeId(), source: data.id, target: film.id });
+}
+function duplicateNode(id: string) {
+  const source = nodes.value.find(node => node.id === id)?.data as FilmNode | undefined;
+  if (!source || source.kind !== 'video' || busy.value) return;
+  const spot = vacantFilmPosition(nodes.value, { x: source.x + 40, y: source.y + 40 }, 'video');
+  const data = createFilmNode('video', spot.x, spot.y);
+  data.title = t('{title} 副本', { title: source.title.slice(0, 90) });
+  data.prompt = source.prompt;
+  data.params = { ...source.params };
+  const filmTargets = graphEdges().filter(edge => edge.from === source.id && graphNodes().some(node => node.id === edge.to && node.kind === 'film'));
+  const film = filmTargets.length ? graphNodes().find(node => node.id === filmTargets[0].to) : undefined;
+  if (film?.params.ratio === '16:9' || film?.params.ratio === '9:16') data.params.ratio = film.params.ratio;
+  flow.addNodes({ id: data.id, type: 'video', position: spot, data });
+  if (filmTargets.length) addEdges(filmTargets.map(edge => ({ id: newFilmEdgeId(), source: data.id, target: edge.to })));
+}
+function reorderShot(filmId: string, shotId: string, direction: -1 | 1) {
+  if (busy.value) return;
+  const current = graphEdges();
+  const next = reorderFilmShot(graphNodes(), current, filmId, shotId, direction);
+  if (!next) return;
+  // setEdges rebuilds every edge at once and Vue Flow drops the ones it already rendered.
+  // Remove and add so the new order survives.
+  removeEdges(current.filter((edge, index) => edge.from !== next[index].from || edge.to !== next[index].to).map(edge => edge.id));
+  addEdges(next.filter((edge, index) => edge.from !== current[index].from || edge.to !== current[index].to).map(edge => ({ id: edge.id, source: edge.from, target: edge.to })));
+}
+function addShot(filmId: string) {
+  if (busy.value) return;
+  const film = nodes.value.find(node => node.id === filmId)?.data as FilmNode | undefined;
+  if (!film || film.kind !== 'film') return;
+  const videos = graphEdges()
+    .filter(edge => edge.to === filmId)
+    .map(edge => graphNodes().find(node => node.id === edge.from))
+    .filter((node): node is FilmNode => node?.kind === 'video');
+  const last = videos[videos.length - 1];
+  const anchor = last
+    ? { x: last.x, y: last.y + Math.max(last.height, 500) + 48 }
+    : { x: film.x - 368, y: film.y };
+  const spot = vacantFilmPosition(nodes.value, anchor, 'video');
+  const data = createFilmNode('video', spot.x, spot.y);
+  data.title = t('分镜 {index}', { index: nodes.value.filter(node => (node.data as FilmNode).kind === 'video').length + 1 });
+  data.params = { ...data.params, ratio: film.params.ratio === '16:9' ? '16:9' : '9:16' };
+  flow.addNodes({ id: data.id, type: 'video', position: spot, data });
+  addEdges({ id: newFilmEdgeId(), source: data.id, target: filmId });
+  void nextTick(() => focus(data.id));
+}
+function readBoard(text: string, min: number, max: number): { shots: FilmBoardShot[]; capped: boolean } {
+  const match = text.match(/\[[\s\S]*\]/);
+  const parsed = JSON.parse(match ? match[0] : text);
+  if (!Array.isArray(parsed)) throw new Error(t('分镜没有拆出来，请重试。'));
+  const shots: FilmBoardShot[] = [];
+  for (const item of parsed) {
+    if (!item || typeof item !== 'object') continue;
+    const source = item as Record<string, unknown>;
+    const prompt = typeof source.prompt === 'string' ? source.prompt.trim() : '';
+    const seconds = Number(source.seconds);
+    if (!prompt || !Number.isInteger(seconds) || seconds < min || seconds > max) continue;
+    shots.push({ prompt: prompt.slice(0, FILM_LIMITS.text), seconds });
+    if (shots.length === FILM_LIMITS.boardShots) break;
+  }
+  if (shots.length < 2) throw new Error(t('分镜没有拆出来，请重试。'));
+  return { shots, capped: parsed.length > FILM_LIMITS.boardShots };
+}
+async function boardFilm(id: string) {
+  const film = nodes.value.find(node => node.id === id)?.data as FilmNode | undefined;
+  if (!film || film.kind !== 'film' || busy.value || !film.content.trim()) return;
+  const alias = film.params.modelId && videoModels.value.some(model => model.id === film.params.modelId) ? film.params.modelId : '';
+  const mode = alias ? (status.value.videoModeForModel?.[alias] || videoMode.value) : videoMode.value;
+  const bounds = mode === 'task' ? FILM_LIMITS.taskSeconds : FILM_LIMITS.chatSeconds;
+  const controller = new AbortController();
+  running.value = controller;
+  film.status = 'running';
+  film.error = '';
+  beginRun();
+  try {
+    const response = await request('chat/completions', {
+      method: 'POST',
+      signal: controller.signal,
+      body: JSON.stringify({
+        action: 'film-board',
+        idea: film.content.trim(),
+        targetLength: film.params.targetSeconds ?? 16,
+        minSeconds: bounds.min,
+        maxSeconds: bounds.max,
+      }),
+    });
+    const body = await response.json();
+    const text = body?.choices?.[0]?.message?.content;
+    if (typeof text !== 'string' || !text.trim()) throw new Error(t('分镜没有拆出来，请重试。'));
+    const board = readBoard(text, bounds.min, bounds.max);
+    const assignment = assignFilmBoard(film.id, graphNodes(), graphEdges(), board.shots);
+    const overwrites = assignment.write.some(item => {
+      const shot = graphNodes().find(node => node.id === item.id);
+      return !!shot?.prompt.trim() && shot.prompt.trim() !== item.prompt;
+    });
+    if (overwrites) {
+      const accepted = await confirmAction(t('拆成这些分镜'), t('会改掉还没有视频的分镜提示词。'), t('继续拆分镜'), false);
+      if (!accepted) { film.status = 'idle'; return; }
+    }
+    const ratio = film.params.ratio === '16:9' ? '16:9' : '9:16';
+    for (const item of assignment.write) {
+      const shot = graphNodes().find(node => node.id === item.id);
+      if (!shot) continue;
+      shot.prompt = item.prompt;
+      shot.params = { ...shot.params, duration: item.seconds, ratio };
+      shot.status = 'idle';
+      shot.error = '';
+    }
+    let anchor = graphEdges()
+      .filter(edge => edge.to === film.id)
+      .map(edge => graphNodes().find(node => node.id === edge.from))
+      .filter((node): node is FilmNode => node?.kind === 'video')
+      .at(-1);
+    for (const item of assignment.add) {
+      const place = anchor
+        ? { x: anchor.x, y: anchor.y + Math.max(anchor.height, 500) + 48 }
+        : { x: film.x - 368, y: film.y };
+      const spot = vacantFilmPosition(nodes.value, place, 'video');
+      const data = createFilmNode('video', spot.x, spot.y);
+      data.title = t('分镜 {index}', { index: nodes.value.filter(node => (node.data as FilmNode).kind === 'video').length + 1 });
+      data.prompt = item.prompt;
+      data.params = { ...data.params, duration: item.seconds, ratio };
+      flow.addNodes({ id: data.id, type: 'video', position: spot, data });
+      addEdges({ id: newFilmEdgeId(), source: data.id, target: film.id });
+      anchor = data;
+    }
+    if (assignment.clear.length) flow.removeNodes(assignment.clear);
+    film.status = 'success';
+    film.error = board.capped ? t('只取了前 {count} 段。', { count: FILM_LIMITS.boardShots }) : '';
+  } catch (error) {
+    if (!controller.signal.aborted) {
+      film.status = 'failed';
+      film.error = error instanceof Error ? error.message : t('分镜没有拆出来，请重试。');
+    }
+  } finally {
+    endRun();
+    if (running.value === controller) running.value = null;
+  }
+}
+function drag(event: DragEvent, kind: FilmNodeKind) { event.dataTransfer?.setData('application/x-video-node', kind); }
+function drop(event: DragEvent) { const kind = event.dataTransfer?.getData('application/x-video-node') as FilmNodeKind; if (kind && ['image', 'video', 'text', 'film'].includes(kind)) add(kind, flow.screenToFlowCoordinate({ x: event.clientX, y: event.clientY })); }
+function validConnection(c: Connection) { return canConnectFilm(c, edges.value); }
+function connect(c: Connection) { if (!c.source || !c.target || !validConnection(c)) return; setEdges([...edges.value, { id: newFilmEdgeId(), source: c.source, target: c.target }]); }
+function disconnect(target: string, from: string) { setEdges(edges.value.filter(e => !(e.source === from && e.target === target))); }
+function removeSelected() { const selected = nodes.value.filter(n => n.selected); for (const n of selected) { const next = removeFilmNode({ nodes: nodes.value.map(x => x.data as FilmNode), edges: edges.value.map(e => ({ id: e.id, from: e.source, to: e.target })) }, n.id); flow.setNodes(next.nodes.map(x => ({ id: x.id, type: x.kind, position: { x: x.x, y: x.y }, data: x }))); setEdges(next.edges.map(x => ({ id: x.id, source: x.from, target: x.to }))); } }
+async function projectAction(action: 'new'|'copy'|'delete'|'switch'|'rename', id?: string) { projectMenu.value = false; if (action === 'switch' || action === 'delete' || action === 'new' || action === 'copy') await change(action, id); else if (action === 'rename') rename(window.prompt(t('画布名称'), active.value.title) || active.value.title); }
+function chooseUpload(id: string) { libraryNode.value = ''; uploadingId.value = id; mediaInput.value?.click(); }
+function chooseLibrary(id: string) { libraryNode.value = id; }
+function pickLibrary(asset: Asset) { const node = nodes.value.find(n => n.id === libraryNode.value)?.data as FilmNode | undefined; if (node && asset.url) { node.mediaUrl = asset.url; node.status = 'idle'; } libraryNode.value = ''; }
+async function attachMedia(event: Event) { const file = (event.target as HTMLInputElement).files?.[0]; (event.target as HTMLInputElement).value = ''; const id = uploadingId.value; uploadingId.value = ''; const node = nodes.value.find(n => n.id === id)?.data as FilmNode | undefined; if (!file || !node) return; try { const blob = file; node.mediaBlob = blob; node.mediaUrl = await uploadMedia(blob, `${active.value.id}-${id}-media`, account.value.user?.id || null); registerStoredBlob(blob, node.mediaUrl); } catch (e) { notify(e instanceof Error ? e.message : t('媒体上传失败')); } }
+async function loadBlob(node: FilmNode, signal: AbortSignal) {
+  if (node.mediaBlob) return node.mediaBlob;
+  if (!node.mediaUrl) throw new Error(t('分镜 {index}「{title}」还没有视频。', { index: '', title: node.title }));
+  const response = await fetch(node.mediaUrl, { signal });
+  if (!response.ok) throw new Error(t('无法读取镜头 {number} 的视频。', { number: node.title }));
+  return response.blob();
+}
+async function executeNode(node: FilmNode, signal: AbortSignal) {
+  const plan = planFilmGeneration(node, graphNodes(), graphEdges(), shotMode(node));
+  if (!plan.ok) throw new Error(plan.reason);
+  if (plan.kind === 'image') {
+    const refsBlobs = await Promise.all(plan.references.map(item => item.mediaBlob || fetch(item.mediaUrl!, { signal }).then(response => response.blob())));
+    const out = mediaOutputs(await (await generateImage({ prompt: plan.prompt, aspectRatio: plan.ratio, imageSize: plan.imageSize, referenceImages: refsBlobs, signal })).json(), 'image')[0];
+    if (!out) throw new Error(t('没有生成图片。'));
+    const imageBlob = out.base64 ? new Blob([Uint8Array.from(atob(out.base64), c => c.charCodeAt(0))], { type: out.mime }) : await fetch(out.url!, { signal }).then(response => response.blob());
+    node.mediaBlob = imageBlob;
+    node.mediaUrl = await uploadMedia(imageBlob, `${active.value.id}-${node.id}-out`, account.value.user?.id || null);
+    registerStoredBlob(imageBlob, node.mediaUrl);
+  } else if (plan.kind === 'video') {
+    const alias = filmAlias(node);
+    const response = await generateVideo({ prompt: plan.prompt, options: { aspect_ratio: plan.ratio, seconds: plan.seconds, resolution: plan.resolution }, inputImage: plan.frame?.mediaBlob, signal, context: alias ? { modelId: alias } : undefined });
+    const task = await response.json();
+    const blob = shotMode(node) === 'task' ? await videoContent(task.id, signal) : await fetch(mediaOutputs(task, 'video')[0].url!, { signal }).then(item => item.blob());
+    node.mediaBlob = blob;
+    node.mediaUrl = await uploadMedia(blob, `${active.value.id}-${node.id}-out`, account.value.user?.id || null);
+    registerStoredBlob(blob, node.mediaUrl);
+  } else {
+    const response = await request('chat/completions', { method: 'POST', signal, body: JSON.stringify({ action: 'chat', messages: [{ role: 'user', content: plan.prompt }] }) });
+    node.content = (await response.json()).choices?.[0]?.message?.content || '';
+  }
+  node.status = 'success';
+  node.error = '';
+}
+async function runNode(id: string) {
+  const node = nodes.value.find(item => item.id === id)?.data as FilmNode | undefined;
+  if (!node || node.kind === 'film' || busy.value) return;
+  const plan = planFilmGeneration(node, graphNodes(), graphEdges(), shotMode(node));
+  if (!plan.ok) { node.status = 'failed'; node.error = plan.reason; return; }
+  const controller = new AbortController();
+  running.value = controller;
+  node.status = 'running';
+  node.error = '';
+  beginRun();
+  try {
+    await executeNode(node, controller.signal);
+  } catch (error) {
+    if (!controller.signal.aborted) {
+      node.status = 'failed';
+      node.error = error instanceof Error ? error.message : t('生成失败');
+    }
+  } finally {
+    endRun();
+    if (running.value === controller) running.value = null;
+  }
+}
+async function assembleFilm(id: string) {
+  const film = nodes.value.find(item => item.id === id)?.data as FilmNode | undefined;
+  if (!film || film.kind !== 'film' || busy.value) return;
+  const held = filmHeldReason(film, graphNodes(), graphEdges());
+  if (held) { film.error = held; return; }
+  const pending = filmShotsToGenerate(film, graphNodes(), graphEdges());
+  if (pending.length) {
+    const model = videoModels.value.find(item => item.id === film.params.modelId);
+    const accepted = await confirmAction(
+      t('先生成分镜，再合成'),
+      t('将按顺序提交 {count} 次视频生成，已有视频的分镜不会重做。', { count: pending.length }) + (model ? t('使用模型 {name}。', { name: `${model.name}（${modelPriceLabel(model)}）` }) : ''),
+      t('开始生成'),
+      false,
+    );
+    if (!accepted) return;
+  }
+  const controller = new AbortController();
+  running.value = controller;
+  film.status = 'running';
+  film.error = '';
+  progress.value = '';
+  beginRun();
+  try {
+    const shotNumber = new Map(filmRefs(graphNodes(), graphEdges(), film.id).filter(ref => ref.node.kind === 'video').map((ref, index) => [ref.node.id, index + 1]));
+    for (const shot of pending) {
+      shot.status = 'running';
+      shot.error = '';
+      try {
+        await executeNode(shot, controller.signal);
+      } catch (error) {
+        shot.status = 'failed';
+        shot.error = error instanceof Error ? error.message : t('生成失败');
+        throw new Error(t('分镜 {index}「{title}」生成失败：{reason}', { index: shotNumber.get(shot.id) ?? 1, title: shot.title, reason: shot.error }));
+      }
+    }
+    const assembly = planFilmAssembly(film, graphNodes(), graphEdges());
+    if (!assembly.ok) throw new Error(assembly.reason);
+    const shots = [];
+    for (const shot of assembly.shots) {
+      shots.push({
+        id: shot.node.id,
+        number: shot.index,
+        duration: shot.duration,
+        trimIn: shot.trimIn,
+        framing: '',
+        cameraMovement: '',
+        sceneDescription: shot.node.title,
+        videoBlob: await loadBlob(shot.node, controller.signal),
+        videoStatus: 'completed' as const,
+      });
+    }
+    const blob = await assembleWorkflowVideo({
+      shots,
+      width: assembly.width,
+      height: assembly.height,
+      signal: controller.signal,
+      onProgress: message => { progress.value = message; },
+    });
+    film.mediaBlob = blob;
+    film.mediaUrl = await uploadMedia(blob, `${active.value.id}-${film.id}-film`, account.value.user?.id || null);
+    registerStoredBlob(blob, film.mediaUrl);
+    film.status = 'success';
+  } catch (error) {
+    if (!controller.signal.aborted) {
+      film.status = 'failed';
+      film.error = error instanceof Error ? error.message : t('生成失败');
+    }
+  } finally {
+    progress.value = '';
+    endRun();
+    if (running.value === controller) running.value = null;
+  }
+}
+function cancelNode() {
+  running.value?.abort();
+  running.value = null;
+  progress.value = '';
+  for (const item of nodes.value) {
+    const data = item.data as FilmNode;
+    if (data.status === 'running') { data.status = 'idle'; data.error = ''; }
+  }
+}
+async function downloadNode(id: string) { const node = nodes.value.find(n => n.id === id)?.data as FilmNode | undefined; if (!node) return; const blob = node.mediaBlob || (node.mediaUrl ? await fetch(node.mediaUrl).then(r => r.blob()) : null); if (blob) downloadBlob(blob, `${node.title || 'media'}.${blob.type.includes('video') ? 'mp4' : 'png'}`); }
+function onKey(event: KeyboardEvent) { if (event.key === 'Delete' && !busy.value) removeSelected(); }
+onMounted(() => window.addEventListener('keydown', onKey)); onBeforeUnmount(() => { window.removeEventListener('keydown', onKey); running.value?.abort(); });
+</script>
+

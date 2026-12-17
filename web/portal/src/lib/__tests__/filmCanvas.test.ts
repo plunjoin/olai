@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
-  FILM_LIMITS, composeFilmPrompt, connectFilm, createFilmProject, exportFilmGraph,
-  filmRefs, importFilmGraph, planFilmGeneration, removeFilmNode, settleFilmProject,
+  FILM_LIMITS, assignFilmBoard, composeFilmPrompt, connectFilm, createFilmProject, createStarterFilmProject, exportFilmGraph,
+  filmHeldReason, filmRefs, filmShotsToGenerate, filmStoryPrompt, importFilmGraph, planFilmAssembly, planFilmGeneration, removeFilmNode, reorderFilmShot, settleFilmProject, vacantFilmPosition,
   type FilmNode,
 } from '../filmCanvas';
 
@@ -51,8 +51,11 @@ describe('film canvas import', () => {
 
   it('rejects graphs past the caps', () => {
     expect(() => importFilmGraph({ nodes: Array.from({ length: 81 }, (_, index) => ({ id: `n${index}`, kind: 'text' })), edges: [] })).toThrow(/80/);
-    const nodes = [{ id: 'a', kind: 'text' }, { id: 'b', kind: 'text' }];
-    const edges = Array.from({ length: 201 }, (_, index) => ({ id: `e${index}`, from: 'a', to: 'b' }));
+    const nodes = Array.from({ length: 21 }, (_, index) => ({ id: `n${String(index).padStart(2, '0')}`, kind: 'text' }));
+    const edges = nodes.flatMap((from, fromIndex) => nodes
+      .filter((_, toIndex) => toIndex !== fromIndex)
+      .map(to => ({ id: `e${from.id}${to.id}`, from: from.id, to: to.id })));
+    expect(edges.length).toBeGreaterThan(200);
     expect(() => importFilmGraph({ nodes, edges })).toThrow(/200/);
     expect(() => importFilmGraph({ nodes: [{ id: 'a', kind: 'text', content: 'x'.repeat(8001) }], edges: [] })).toThrow(/8000/);
   });
@@ -84,6 +87,13 @@ describe('film generation plan', () => {
     expect(plan).toMatchObject({ ok: true, kind: 'video', seconds: 4 });
   });
 
+  it('uses the film ratio for a shot that feeds a film', () => {
+    const shot = node('out', 'video', { prompt: 'dance', params: { duration: 4, ratio: '9:16', resolution: '720p' } });
+    const film = node('film', 'film', { params: { ratio: '16:9' } });
+    const plan = planFilmGeneration(shot, [shot, film], [{ id: 'e', from: 'out', to: 'film' }], 'task');
+    expect(plan).toMatchObject({ ok: true, kind: 'video', ratio: '16:9' });
+  });
+
   it('refuses an image and more than 10 seconds for chat video', () => {
     const video = node('out', 'video', { prompt: 'dance', params: { duration: 11, ratio: '16:9', resolution: '720p' } });
     expect(planFilmGeneration(video, [video], [], 'chat').ok).toBe(false);
@@ -112,6 +122,160 @@ describe('film generation plan', () => {
     const plan = planFilmGeneration(prompted, [prompted, picture], [{ id: 'e', from: 'a', to: 'out' }], 'chat');
     expect(plan).toMatchObject({ ok: true, kind: 'text' });
     if (plan.ok && plan.kind === 'text') expect(plan.notice).toBeTruthy();
+  });
+});
+
+describe('film assembly plan', () => {
+  const clip = (id: string, extra: Partial<FilmNode> = {}) => node(id, 'video', { title: id, mediaBlob: new Blob(['v']), ...extra });
+
+  it('orders shots by incoming edges and ignores text and images', () => {
+    const film = node('film', 'film', { params: { ratio: '16:9' } });
+    const nodes = [film, clip('b'), clip('a'), node('note', 'text'), node('still', 'image')];
+    const edges = [
+      { id: 'e1', from: 'b', to: 'film' },
+      { id: 'e2', from: 'note', to: 'film' },
+      { id: 'e3', from: 'a', to: 'film' },
+      { id: 'e4', from: 'still', to: 'film' },
+    ];
+    const plan = planFilmAssembly(film, nodes, edges);
+    expect(plan).toMatchObject({ ok: true, ratio: '16:9', width: 1280, height: 720 });
+    if (plan.ok) expect(plan.shots.map(shot => shot.node.id)).toEqual(['b', 'a']);
+  });
+
+  it('refuses fewer than two shots and names a shot that has no video', () => {
+    const film = node('film', 'film');
+    const one = planFilmAssembly(film, [film, clip('only')], [{ id: 'e', from: 'only', to: 'film' }]);
+    expect(one.ok).toBe(false);
+    const empty = node('gap', 'video', { title: '空镜' });
+    const missing = planFilmAssembly(film, [film, clip('a'), empty], [{ id: 'e1', from: 'a', to: 'film' }, { id: 'e2', from: 'gap', to: 'film' }]);
+    expect(missing.ok).toBe(false);
+    if (!missing.ok) expect(missing.reason).toContain('空镜');
+  });
+
+  it('only queues shots that have a prompt and no video', () => {
+    const film = node('film', 'film');
+    const ready = clip('ready');
+    const prompted = node('next', 'video', { prompt: 'walk' });
+    const blank = node('blank', 'video');
+    const queued = filmShotsToGenerate(film, [film, ready, prompted, blank], [
+      { id: 'e1', from: 'ready', to: 'film' },
+      { id: 'e2', from: 'next', to: 'film' },
+      { id: 'e3', from: 'blank', to: 'film' },
+    ]);
+    expect(queued.map(item => item.id)).toEqual(['next']);
+  });
+
+  it('will not start while another shot has neither a prompt nor a video', () => {
+    const film = node('film', 'film');
+    const prompted = node('next', 'video', { title: '分镜 1', prompt: 'walk' });
+    const blank = node('blank', 'video', { title: '分镜 2' });
+    const edges = [{ id: 'e1', from: 'next', to: 'film' }, { id: 'e2', from: 'blank', to: 'film' }];
+    expect(filmShotsToGenerate(film, [film, prompted, blank], edges).map(item => item.id)).toEqual(['next']);
+    expect(filmHeldReason(film, [film, prompted, blank], edges)).toContain('分镜 2');
+    expect(filmHeldReason(film, [film, prompted, node('blank', 'video', { title: '分镜 2', prompt: 'run' })], edges)).toBe('');
+  });
+
+  it('uses a portrait canvas for 9:16 and round-trips a film node', () => {
+    const film = node('film', 'film', { params: { ratio: '9:16' } });
+    const plan = planFilmAssembly(film, [film, clip('a'), clip('b')], [{ id: 'e1', from: 'a', to: 'film' }, { id: 'e2', from: 'b', to: 'film' }]);
+    expect(plan).toMatchObject({ ok: true, width: 720, height: 1280 });
+    const imported = importFilmGraph(exportFilmGraph({ nodes: [film], edges: [] }));
+    expect(imported.nodes[0]).toMatchObject({ id: 'film', kind: 'film', params: { ratio: '9:16' } });
+  });
+
+  it('keeps the selected span when a shot has video, and the generate length otherwise', () => {
+    const film = node('film', 'film');
+    const trimmed = clip('cut', { params: { duration: 8, trimIn: 1, trimOut: 3 } });
+    const plain = clip('plain', { params: { duration: 5 } });
+    const plan = planFilmAssembly(film, [film, trimmed, plain], [{ id: 'e1', from: 'cut', to: 'film' }, { id: 'e2', from: 'plain', to: 'film' }]);
+    if (!plan.ok) throw new Error('expected an assembly');
+    expect(plan.shots[0]).toMatchObject({ duration: 2, trimIn: 1 });
+    expect(plan.shots[1]).toMatchObject({ duration: 5, trimIn: 0 });
+    const empty = node('gap', 'video', { params: { duration: 6, trimIn: 1, trimOut: 3 } });
+    const held = planFilmAssembly(film, [film, trimmed, empty], [{ id: 'e1', from: 'cut', to: 'film' }, { id: 'e2', from: 'gap', to: 'film' }]);
+    expect(held.ok).toBe(false);
+  });
+
+  it('ignores a trim that is shorter than 0.3 seconds or runs backwards', () => {
+    const film = node('film', 'film');
+    const backwards = clip('back', { params: { duration: 4, trimIn: 3, trimOut: 1 } });
+    const tiny = clip('tiny', { params: { duration: 4, trimIn: 1, trimOut: 1.1 } });
+    const plan = planFilmAssembly(film, [film, backwards, tiny], [{ id: 'e1', from: 'back', to: 'film' }, { id: 'e2', from: 'tiny', to: 'film' }]);
+    if (!plan.ok) throw new Error('expected an assembly');
+    expect(plan.shots.map(shot => shot.trimIn)).toEqual([0, 0]);
+    expect(plan.shots.map(shot => shot.duration)).toEqual([4, 4]);
+  });
+
+  it('keeps the model, the target length and the trim across export', () => {
+    const film = node('film', 'film', { content: '雨后老街', params: { ratio: '16:9', modelId: 'public-fast', targetSeconds: 20 } });
+    const shot = clip('cut', { params: { duration: 6, ratio: '16:9', resolution: '720p', trimIn: 1.2, trimOut: 4.5 } });
+    const imported = importFilmGraph(exportFilmGraph({ nodes: [film, shot], edges: [] }));
+    expect(imported.nodes.find(item => item.id === 'film')?.params).toMatchObject({ modelId: 'public-fast', targetSeconds: 20 });
+    expect(imported.nodes.find(item => item.id === 'cut')?.params).toMatchObject({ trimIn: 1.2, trimOut: 4.5 });
+    const rejected = importFilmGraph({ nodes: [{ id: 'bad', kind: 'film', params: { modelId: 'not a model', targetSeconds: 2 } }], edges: [] });
+    expect(rejected.nodes[0].params.modelId).toBeUndefined();
+    expect(rejected.nodes[0].params.targetSeconds).toBeUndefined();
+  });
+
+  it('fills empty shots, adds the overflow and only clears surplus shots with no prompt', () => {
+    const film = node('film', 'film');
+    const done = clip('done', { prompt: 'already filmed' });
+    const typed = node('typed', 'video', { prompt: 'keep me' });
+    const empty = node('empty', 'video');
+    const nodes = [film, done, typed, empty];
+    const edges = [
+      { id: 'e1', from: 'done', to: 'film' },
+      { id: 'e2', from: 'typed', to: 'film' },
+      { id: 'e3', from: 'empty', to: 'film' },
+    ];
+    const board = [
+      { prompt: 'first', seconds: 4 },
+      { prompt: 'second', seconds: 5 },
+      { prompt: 'third', seconds: 4 },
+    ];
+    const assigned = assignFilmBoard('film', nodes, edges, board);
+    expect(assigned.write.map(item => item.id)).toEqual(['typed', 'empty']);
+    expect(assigned.add.map(item => item.prompt)).toEqual(['third']);
+    expect(assigned.clear).toEqual([]);
+    const shorter = assignFilmBoard('film', nodes, edges, [{ prompt: 'only', seconds: 4 }]);
+    expect(shorter.write.map(item => item.id)).toEqual(['typed']);
+    expect(shorter.clear).toEqual(['empty']);
+  });
+
+  it('carries the film sentence and the earlier shot into the next prompt', () => {
+    const film = node('film', 'film', { content: '雨后老街的一封信' });
+    const first = node('a', 'video', { prompt: '女孩撑伞走过' });
+    const second = node('b', 'video', { prompt: '她捡起信封' });
+    const edges = [{ id: 'e1', from: 'a', to: 'film' }, { id: 'e2', from: 'b', to: 'film' }];
+    const prompt = filmStoryPrompt(second, [film, first, second], edges);
+    expect(prompt).toContain('雨后老街的一封信');
+    expect(prompt).toContain('女孩撑伞走过');
+    expect(prompt).toContain('她捡起信封');
+    expect(filmStoryPrompt(first, [film, first, second], edges)).not.toContain('她捡起信封');
+  });
+
+  it('opens a new canvas as two shots already connected to a film', () => {
+    const project = createStarterFilmProject();
+    const [first, second, film] = project.nodes;
+    expect(project.nodes.map(item => item.kind)).toEqual(['video', 'video', 'film']);
+    expect(project.edges).toHaveLength(2);
+    expect(project.edges.every(edge => edge.to === film.id)).toBe(true);
+    expect(second.y).toBeGreaterThanOrEqual(first.y + first.height);
+    expect(film.x).toBeGreaterThanOrEqual(first.x + first.width);
+    const third = vacantFilmPosition(project.nodes.map(item => ({ position: { x: item.x, y: item.y }, data: item })), undefined, 'video');
+    expect(third.y).toBeGreaterThanOrEqual(second.y + second.height);
+  });
+
+  it('moves one shot earlier and leaves a text edge in place', () => {
+    const nodes = [node('a', 'video'), node('b', 'video'), node('note', 'text'), node('film', 'film')];
+    const edges = [
+      { id: 'e1', from: 'a', to: 'film' },
+      { id: 'e2', from: 'note', to: 'film' },
+      { id: 'e3', from: 'b', to: 'film' },
+    ];
+    expect(reorderFilmShot(nodes, edges, 'film', 'b', -1)?.map(edge => edge.from)).toEqual(['b', 'note', 'a']);
+    expect(reorderFilmShot(nodes, edges, 'film', 'a', -1)).toBeUndefined();
+    expect(reorderFilmShot(nodes, edges, 'film', 'b', 1)).toBeUndefined();
   });
 });
 

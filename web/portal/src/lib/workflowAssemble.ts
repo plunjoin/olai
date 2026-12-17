@@ -13,6 +13,9 @@ export interface WorkflowAssemblyOptions {
   shots: Shot[];
   musicBlob?: Blob;
   includeSubtitles?: boolean;
+  /** 成片画布尺寸。不传时保持旧流程的 1280×720。 */
+  width?: number;
+  height?: number;
   onProgress?: (message: string, percent?: number) => void;
   signal?: AbortSignal;
 }
@@ -77,7 +80,7 @@ function drawFrame(ctx: CanvasRenderingContext2D, video: HTMLVideoElement, width
   });
 }
 
-export async function assembleWorkflowVideo({ shots, musicBlob, includeSubtitles, onProgress, signal }: WorkflowAssemblyOptions): Promise<Blob> {
+export async function assembleWorkflowVideo({ shots, musicBlob, includeSubtitles, width: canvasWidth, height: canvasHeight, onProgress, signal }: WorkflowAssemblyOptions): Promise<Blob> {
   const completed = shots.filter(shot => shot.videoBlob && shot.videoStatus === 'completed');
   if (!completed.length) throw new Error(t('没有可用的视频镜头'));
   if (typeof MediaRecorder === 'undefined' || typeof HTMLCanvasElement === 'undefined') {
@@ -86,8 +89,8 @@ export async function assembleWorkflowVideo({ shots, musicBlob, includeSubtitles
   const mimeType = chooseMimeType();
   if (!mimeType) throw new Error(t('当前浏览器不支持本地合成视频，请下载单个镜头后使用剪辑软件拼接。'));
 
-  const width = 1280;
-  const height = 720;
+  const width = canvasWidth && canvasWidth > 0 ? canvasWidth : 1280;
+  const height = canvasHeight && canvasHeight > 0 ? canvasHeight : 720;
   const canvas = document.createElement('canvas');
   canvas.width = width;
   canvas.height = height;
@@ -149,12 +152,21 @@ export async function assembleWorkflowVideo({ shots, musicBlob, includeSubtitles
         video.onloadedmetadata = () => resolve();
         video.onerror = () => reject(new Error(t('无法读取镜头 {number} 的视频。', { number: shot.number })));
       });
+      const kept = Math.max(0.3, Math.min(shot.duration || video.duration || 4, 30));
+      const start = shot.trimIn && shot.trimIn > 0 && shot.trimIn < (Number.isFinite(video.duration) ? video.duration : 30) ? shot.trimIn : 0;
+      if (start > 0) {
+        video.currentTime = start;
+        await new Promise<void>(resolve => {
+          const done = () => { video.removeEventListener('seeked', done); resolve(); };
+          video.addEventListener('seeked', done);
+        });
+      }
       await video.play();
-      const limit = Math.max(0.3, Math.min(shot.duration || video.duration || 4, 30));
+      const limit = start + kept;
       const shotStart = elapsed;
       while (!video.ended && video.currentTime < limit) {
         if (signal?.aborted) throw abortError();
-        const played = Math.min(video.currentTime, limit);
+        const played = Math.min(Math.max(0, video.currentTime - start), kept);
         elapsed = shotStart + played;
         drawFrame(ctx, video, width, height, includeSubtitles ? (shot.dialogue || '') : '');
         await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
