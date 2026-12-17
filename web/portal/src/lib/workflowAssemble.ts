@@ -45,11 +45,20 @@ function wait(ms: number, signal?: AbortSignal) {
   });
 }
 
-function drawFrame(ctx: CanvasRenderingContext2D, video: HTMLVideoElement, width: number, height: number, subtitle: string) {
+/** Paint a blank frame so MediaRecorder has pixels before the first shot starts. */
+function clearFrame(ctx: CanvasRenderingContext2D, width: number, height: number) {
   ctx.fillStyle = '#06070a';
   ctx.fillRect(0, 0, width, height);
-  const sourceWidth = video.videoWidth || 16;
-  const sourceHeight = video.videoHeight || 9;
+}
+
+function drawFrame(ctx: CanvasRenderingContext2D, video: HTMLVideoElement, width: number, height: number, subtitle: string) {
+  clearFrame(ctx, width, height);
+  // A plain object was previously cast to HTMLVideoElement to "seed" the first
+  // frame; CanvasRenderingContext2D.drawImage rejects that and aborts assembly.
+  if (typeof HTMLVideoElement === 'undefined' || !(video instanceof HTMLVideoElement)) return;
+  const sourceWidth = video.videoWidth || 0;
+  const sourceHeight = video.videoHeight || 0;
+  if (!sourceWidth || !sourceHeight) return;
   const scale = Math.min(width / sourceWidth, height / sourceHeight);
   const drawWidth = sourceWidth * scale;
   const drawHeight = sourceHeight * scale;
@@ -128,7 +137,7 @@ export async function assembleWorkflowVideo({ shots, musicBlob, includeSubtitles
     await audioContext.resume().catch(() => {});
     if (music) await music.play().catch(() => {});
     recorder.start(500);
-    drawFrame(ctx, { videoWidth: width, videoHeight: height } as HTMLVideoElement, width, height, '');
+    clearFrame(ctx, width, height);
     const startedAt = performance.now();
     let elapsed = 0;
     for (let index = 0; index < completed.length; index++) {
