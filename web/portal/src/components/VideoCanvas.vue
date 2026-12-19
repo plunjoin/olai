@@ -13,7 +13,7 @@
       <VueFlow v-if="loaded" :nodes-draggable="!busy" :nodes-connectable="!busy" :connection-mode="ConnectionMode.Strict" :is-valid-connection="validConnection" :delete-key-code="null" fit-view-on-init @connect="connect" @nodes-initialized="onMeasured">
         <Background :gap="20" :size="1" pattern-color="#d6d5cf" />
         <template #node-image="{ id, data }"><VideoCanvasNode :id="id" :data="data" :incoming="refs(id)" :graph-nodes="graphNodes()" :graph-edges="graphEdges()" :video-mode="videoMode" :preview-blob="data.mediaBlob" :uploading="uploadingId === id" @upload="chooseUpload" @library="chooseLibrary" @download="downloadNode" @run="runNode" @cancel="cancelNode" @disconnect="disconnect(id, $event)" /></template>
-        <template #node-video="{ id, data }"><VideoCanvasNode :id="id" :data="data" :incoming="refs(id)" :graph-nodes="graphNodes()" :graph-edges="graphEdges()" :video-mode="shotMode(data)" :preview-blob="data.mediaBlob" :uploading="uploadingId === id" @upload="chooseUpload" @download="downloadNode" @duplicate="duplicateNode" @run="runNode" @cancel="cancelNode" @disconnect="disconnect(id, $event)" /></template>
+        <template #node-video="{ id, data }"><VideoCanvasNode :id="id" :data="data" :incoming="refs(id)" :graph-nodes="graphNodes()" :graph-edges="graphEdges()" :video-mode="shotMode(data)" :preview-blob="data.mediaBlob" :uploading="uploadingId === id" @upload="chooseUpload" @attach-ref="chooseAttachRef" @remove-attachment="removeAttachment" @download="downloadNode" @duplicate="duplicateNode" @run="runNode" @cancel="cancelNode" @disconnect="disconnect(id, $event)" /></template>
         <template #node-text="{ id, data }"><VideoCanvasNode :id="id" :data="data" :incoming="refs(id)" :graph-nodes="graphNodes()" :graph-edges="graphEdges()" :video-mode="videoMode" @run="runNode" @cancel="cancelNode" @disconnect="disconnect(id, $event)" /></template>
         <template #node-film="{ id, data }"><VideoCanvasNode :id="id" :data="data" :incoming="refs(id)" :graph-nodes="graphNodes()" :graph-edges="graphEdges()" :video-mode="videoMode" :video-models="videoModels" :preview-blob="data.mediaBlob" :notice="data.status === 'running' ? progress : ''" @download="downloadNode" @assemble="assembleFilm" @add-shot="addShot" @board="boardFilm" @reorder="(shotId, direction) => reorderShot(id, shotId, direction)" @cancel="cancelNode" @disconnect="disconnect(id, $event)" /></template>
         <Controls :show-interactive="false" :show-zoom="false" :show-fit-view="false" position="bottom-left">
@@ -41,7 +41,8 @@ import { Background } from '@vue-flow/background';
 import { ChevronDown, Clapperboard, FolderOpen, Image as ImageIcon, Minus, Plus, Redo2, Scan, Trash2, Type, Undo2, Video as VideoIcon } from 'lucide-vue-next';
 import { t } from '../lib/i18n';
 import { useVideoCanvasStore } from '../lib/videoCanvasStore';
-import { FILM_LIMITS, assignFilmBoard, canConnectFilm, createFilmNode, filmFedBy, filmHeldReason, filmRefs, filmShotsToGenerate, newFilmEdgeId, planFilmAssembly, planFilmGeneration, removeFilmNode, reorderFilmShot, vacantFilmPosition, type FilmBoardShot, type FilmNodeKind, type FilmNode } from '../lib/filmCanvas';
+import { FILM_LIMITS, assignFilmBoard, canConnectFilm, createFilmNode, filmFedBy, filmHeldReason, filmRefs, filmShotsToGenerate, newFilmAttachmentId, newFilmEdgeId, planFilmAssembly, planFilmGeneration, removeFilmNode, reorderFilmShot, shotAttachments, vacantFilmPosition, type FilmBoardShot, type FilmNodeKind, type FilmNode, type FilmShotAttachment } from '../lib/filmCanvas';
+import { analyzeReferenceVideo } from '../lib/filmRefAnalyze';
 import { generateImage, generateVideo, mediaOutputs, request, videoContent } from '../lib/api';
 import { pollTaskVideo } from '../lib/videoTask';
 import { uploadMedia, registerStoredBlob } from '../lib/mediaStorage';
@@ -75,7 +76,7 @@ function shotMode(node: FilmNode) {
   if (!alias) return videoMode.value;
   return status.value.videoModeForModel?.[alias] || videoMode.value;
 }
-const projectMenu = ref(false); const libraryNode = ref(''); const uploadingId = ref(''); const mediaInput = ref<HTMLInputElement>(); const running = ref<AbortController | null>(null); const progress = ref('');
+const projectMenu = ref(false); const libraryNode = ref(''); const uploadingId = ref(''); const attachTarget = ref<{ nodeId: string; kind: 'image' | 'video' } | null>(null); const mediaInput = ref<HTMLInputElement>(); const running = ref<AbortController | null>(null); const progress = ref('');
 const tools = [{ kind: 'image' as const, icon: ImageIcon, label: t('图片') }, { kind: 'video' as const, icon: VideoIcon, label: t('视频') }, { kind: 'text' as const, icon: Type, label: t('文本') }, { kind: 'film' as const, icon: Clapperboard, label: t('成片') }];
 const busy = computed(() => !!running.value || !!uploadingId.value);
 function graphNodes() { return nodes.value.map(n => n.data as FilmNode); }
@@ -242,10 +243,26 @@ function connect(c: Connection) { if (!c.source || !c.target || !validConnection
 function disconnect(target: string, from: string) { setEdges(edges.value.filter(e => !(e.source === from && e.target === target))); }
 function removeSelected() { const selected = nodes.value.filter(n => n.selected); for (const n of selected) { const next = removeFilmNode({ nodes: nodes.value.map(x => x.data as FilmNode), edges: edges.value.map(e => ({ id: e.id, from: e.source, to: e.target })) }, n.id); flow.setNodes(next.nodes.map(x => ({ id: x.id, type: x.kind, position: { x: x.x, y: x.y }, data: x }))); setEdges(next.edges.map(x => ({ id: x.id, source: x.from, target: x.to }))); } }
 async function projectAction(action: 'new'|'copy'|'delete'|'switch'|'rename', id?: string) { projectMenu.value = false; if (action === 'switch' || action === 'delete' || action === 'new' || action === 'copy') await change(action, id); else if (action === 'rename') rename(window.prompt(t('画布名称'), active.value.title) || active.value.title); }
-function chooseUpload(id: string) { libraryNode.value = ''; uploadingId.value = id; mediaInput.value?.click(); }
+function chooseUpload(id: string) { libraryNode.value = ''; attachTarget.value = null; uploadingId.value = id; if (mediaInput.value) { mediaInput.value.accept = 'image/*,video/*'; mediaInput.value.click(); } }
+function chooseAttachRef(id: string, kind: 'image' | 'video') {
+  const node = nodes.value.find(n => n.id === id)?.data as FilmNode | undefined;
+  if (!node || shotAttachments(node).length >= FILM_LIMITS.shotAttachments) return;
+  libraryNode.value = '';
+  uploadingId.value = '';
+  attachTarget.value = { nodeId: id, kind };
+  if (mediaInput.value) {
+    mediaInput.value.accept = kind === 'image' ? 'image/*' : 'video/*';
+    mediaInput.value.click();
+  }
+}
+function removeAttachment(nodeId: string, attachmentId: string) {
+  const node = nodes.value.find(n => n.id === nodeId)?.data as FilmNode | undefined;
+  if (!node?.attachments) return;
+  node.attachments = node.attachments.filter(item => item.id !== attachmentId);
+}
 function chooseLibrary(id: string) { libraryNode.value = id; }
 function pickLibrary(asset: Asset) { const node = nodes.value.find(n => n.id === libraryNode.value)?.data as FilmNode | undefined; if (node && asset.url) { node.mediaUrl = asset.url; node.status = 'idle'; } libraryNode.value = ''; }
-async function attachMedia(event: Event) { const file = (event.target as HTMLInputElement).files?.[0]; (event.target as HTMLInputElement).value = ''; const id = uploadingId.value; uploadingId.value = ''; const node = nodes.value.find(n => n.id === id)?.data as FilmNode | undefined; if (!file || !node) return; try { const blob = file; node.mediaBlob = blob; node.mediaUrl = await uploadMedia(blob, `${active.value.id}-${id}-media`, account.value.user?.id || null); registerStoredBlob(blob, node.mediaUrl); } catch (e) { notify(e instanceof Error ? e.message : t('媒体上传失败')); } }
+async function attachMedia(event: Event) { const file = (event.target as HTMLInputElement).files?.[0]; (event.target as HTMLInputElement).value = ''; const target = attachTarget.value; attachTarget.value = null; if (target) { const node = nodes.value.find(n => n.id === target.nodeId)?.data as FilmNode | undefined; if (!file || !node) return; if (shotAttachments(node).length >= FILM_LIMITS.shotAttachments) { notify(t('分镜参考最多 {max} 个，当前有 {count} 个。', { max: FILM_LIMITS.shotAttachments, count: shotAttachments(node).length })); return; } const isImage = file.type.startsWith('image/'); const isVideo = file.type.startsWith('video/'); if (target.kind === 'image' && !isImage) { notify(t('请选择图片文件。')); return; } if (target.kind === 'video' && !isVideo) { notify(t('请选择视频文件。')); return; } try { const item: FilmShotAttachment = { id: newFilmAttachmentId(), kind: target.kind, mediaBlob: file }; item.mediaUrl = await uploadMedia(file, `${active.value.id}-${node.id}-${item.id}`, account.value.user?.id || null); registerStoredBlob(file, item.mediaUrl); node.attachments = [...shotAttachments(node), item]; } catch (e) { notify(e instanceof Error ? e.message : t('媒体上传失败')); } return; } const id = uploadingId.value; uploadingId.value = ''; const node = nodes.value.find(n => n.id === id)?.data as FilmNode | undefined; if (!file || !node) return; try { const blob = file; node.mediaBlob = blob; node.mediaUrl = await uploadMedia(blob, `${active.value.id}-${id}-media`, account.value.user?.id || null); registerStoredBlob(blob, node.mediaUrl); } catch (e) { notify(e instanceof Error ? e.message : t('媒体上传失败')); } }-${id}-media`, account.value.user?.id || null); registerStoredBlob(blob, node.mediaUrl); } catch (e) { notify(e instanceof Error ? e.message : t('媒体上传失败')); } }
 async function loadBlob(node: FilmNode, signal: AbortSignal) {
   if (node.mediaBlob) return node.mediaBlob;
   if (!node.mediaUrl) throw new Error(t('分镜 {index}「{title}」还没有视频。', { index: '', title: node.title }));
@@ -253,7 +270,21 @@ async function loadBlob(node: FilmNode, signal: AbortSignal) {
   if (!response.ok) throw new Error(t('无法读取镜头 {number} 的视频。', { number: node.title }));
   return response.blob();
 }
+async function ensureReferenceAnalyses(node: FilmNode, signal: AbortSignal) {
+  if (node.kind !== 'video') return;
+  for (const item of shotAttachments(node)) {
+    if (item.kind !== 'video' || !(item.mediaUrl || item.mediaBlob) || item.analysis?.trim()) continue;
+    progress.value = t('正在分析参考视频…');
+    item.analysis = await analyzeReferenceVideo(item.mediaBlob || item.mediaUrl!, { note: item.note, signal });
+  }
+  for (const ref of filmRefs(graphNodes(), graphEdges(), node.id)) {
+    if (ref.node.kind !== 'video' || !(ref.node.mediaUrl || ref.node.mediaBlob) || ref.node.analysis?.trim()) continue;
+    progress.value = t('正在分析参考视频…');
+    ref.node.analysis = await analyzeReferenceVideo(ref.node.mediaBlob || ref.node.mediaUrl!, { note: ref.node.content, signal });
+  }
+}
 async function executeNode(node: FilmNode, signal: AbortSignal) {
+  if (node.kind === 'video') await ensureReferenceAnalyses(node, signal);
   const plan = planFilmGeneration(node, graphNodes(), graphEdges(), shotMode(node));
   if (!plan.ok) throw new Error(plan.reason);
   if (plan.kind === 'image') {
@@ -266,7 +297,8 @@ async function executeNode(node: FilmNode, signal: AbortSignal) {
     registerStoredBlob(imageBlob, node.mediaUrl);
   } else if (plan.kind === 'video') {
     const alias = filmAlias(node);
-    const response = await generateVideo({ prompt: plan.prompt, options: { aspect_ratio: plan.ratio, seconds: plan.seconds, resolution: plan.resolution }, inputImage: plan.frame?.mediaBlob, signal, context: alias ? { modelId: alias } : undefined });
+    const frameBlob = plan.frame?.mediaBlob || (plan.frame?.mediaUrl ? await fetch(plan.frame.mediaUrl, { signal }).then(r => r.blob()) : undefined);
+    const response = await generateVideo({ prompt: plan.prompt, options: { aspect_ratio: plan.ratio, seconds: plan.seconds, resolution: plan.resolution }, inputImage: frameBlob, signal, context: alias ? { modelId: alias } : undefined });
     const task = await response.json();
     const blob = shotMode(node) === 'task' ? await pollTaskVideo(task, { request, videoContent }, signal) : await fetch(mediaOutputs(task, 'video')[0].url!, { signal }).then(item => item.blob());
     node.mediaBlob = blob;

@@ -265,6 +265,7 @@ func filmCanvasError(value map[string]any) string {
 			{"framing", 200},
 			{"cameraMovement", 200},
 			{"dramaAnalysis", 2000},
+			{"analysis", 4000},
 		} {
 			raw, exists := node[item.field]
 			if !exists || raw == nil {
@@ -273,6 +274,42 @@ func filmCanvasError(value map[string]any) string {
 			text, ok := raw.(string)
 			if !ok || utf8.RuneCountInString(text) > item.max {
 				return "短片画布格式无效。"
+			}
+		}
+		if raw, exists := node["attachments"]; exists && raw != nil {
+			list, ok := raw.([]any)
+			if !ok || len(list) > 4 {
+				return "短片画布格式无效。"
+			}
+			for _, entry := range list {
+				item, ok := entry.(map[string]any)
+				if !ok {
+					return "短片画布格式无效。"
+				}
+				id, _ := item["id"].(string)
+				if id != "" && !recordIDRE.MatchString(id) {
+					return "短片画布格式无效。"
+				}
+				kind, _ := item["kind"].(string)
+				if kind != "image" && kind != "video" {
+					return "短片画布格式无效。"
+				}
+				if !optionalFilmMedia(item["mediaUrl"]) {
+					return "短片画布媒体地址无效。"
+				}
+				for _, field := range []struct {
+					name string
+					max  int
+				}{{"note", 1000}, {"analysis", 4000}} {
+					rawField, exists := item[field.name]
+					if !exists || rawField == nil {
+						continue
+					}
+					text, ok := rawField.(string)
+					if !ok || utf8.RuneCountInString(text) > field.max {
+						return "短片画布格式无效。"
+					}
+				}
 			}
 		}
 		if !filmCoord(node["x"], -100000, 100000) || !filmCoord(node["y"], -100000, 100000) ||

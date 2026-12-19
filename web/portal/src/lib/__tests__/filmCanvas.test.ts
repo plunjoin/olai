@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   FILM_LIMITS, assignFilmBoard, composeFilmPrompt, connectFilm, createFilmProject, createStarterFilmProject, exportFilmGraph,
-  filmCraftLines, filmHeldReason, filmReferenceMotionNotes, filmRefs, filmShotsToGenerate, filmStoryPrompt, importFilmGraph, planFilmAssembly, planFilmGeneration, removeFilmNode, reorderFilmShot, settleFilmProject, vacantFilmPosition,
+  filmCraftLines, filmHeldReason, filmReferenceMotionNotes, filmRefs, filmShotsToGenerate, filmStoryPrompt, importFilmGraph, planFilmAssembly, planFilmGeneration, removeFilmNode, reorderFilmShot, settleFilmProject, shotReadyForGeneration, vacantFilmPosition,
   type FilmNode,
 } from '../filmCanvas';
 
@@ -78,13 +78,14 @@ describe('film canvas references', () => {
 describe('film generation plan', () => {
   it('refuses a second image but keeps a video reference as motion notes', () => {
     const video = node('out', 'video', { prompt: 'dance', params: { duration: 13, ratio: '9:16', resolution: '720p' } });
-    const nodes = [video, node('a', 'image', { mediaUrl: '/api/media/1' }), node('b', 'image', { mediaUrl: '/api/media/2' }), node('clip', 'video', { prompt: 'spin left', title: 'ref clip' })];
+    const nodes = [video, node('a', 'image', { mediaUrl: '/api/media/1' }), node('b', 'image', { mediaUrl: '/api/media/2' }), node('clip', 'video', { content: 'spin left', analysis: '镜头右横移跟随舞者', title: 'ref clip' })];
     const images = [{ id: 'e1', from: 'a', to: 'out' }, { id: 'e2', from: 'b', to: 'out' }];
     expect(planFilmGeneration(video, nodes, images, 'task').ok).toBe(false);
     const withClip = planFilmGeneration(video, nodes, [{ id: 'e1', from: 'clip', to: 'out' }], 'task');
     expect(withClip).toMatchObject({ ok: true, kind: 'video', seconds: 13 });
     if (withClip.ok && withClip.kind === 'video') {
       expect(withClip.notice).toBeTruthy();
+      expect(withClip.prompt).toContain('镜头右横移跟随舞者');
       expect(withClip.prompt).toContain('spin left');
       expect(withClip.prompt).toContain('@视频1');
     }
@@ -320,14 +321,15 @@ describe('film shot craft', () => {
 
   it('turns a connected reference video into motion notes instead of rejecting', () => {
     const shot = node('out', 'video', { prompt: '跟上她', params: { duration: 4, ratio: '9:16', resolution: '720p' } });
-    const clip = node('clip', 'video', { prompt: '右横移跟随', cameraMovement: '横移', title: '参考跟拍' });
+    const clip = node('clip', 'video', { analysis: '右横移跟随主体', cameraMovement: '横移', title: '参考跟拍' });
     const refs = filmRefs([shot, clip], [{ id: 'e', from: 'clip', to: 'out' }], 'out');
-    expect(filmReferenceMotionNotes(refs)[0]).toContain('右横移跟随');
+    expect(filmReferenceMotionNotes(refs)[0]).toContain('右横移跟随主体');
+    expect(filmReferenceMotionNotes(refs)[0]).not.toContain('参考跟拍');
     const plan = planFilmGeneration(shot, [shot, clip], [{ id: 'e', from: 'clip', to: 'out' }], 'task');
     expect(plan).toMatchObject({ ok: true, kind: 'video' });
     if (plan.ok && plan.kind === 'video') {
       expect(plan.notice).toBeTruthy();
-      expect(plan.prompt).toContain('右横移跟随');
+      expect(plan.prompt).toContain('右横移跟随主体');
       expect(plan.prompt).toContain('横移');
     }
   });
@@ -362,6 +364,61 @@ describe('film shot craft', () => {
       framing: '远景',
       cameraMovement: '拉远',
       dramaAnalysis: '收束全场',
+    });
+  });
+});
+
+describe('film shot attachments and readiness', () => {
+  it('allows generation from craft fields or attachments without a prompt', () => {
+    const craftOnly = node('out', 'video', { framing: '特写', cameraMovement: '推进', params: { duration: 4, ratio: '9:16', resolution: '720p' } });
+    expect(shotReadyForGeneration(craftOnly, [])).toBe(true);
+    expect(planFilmGeneration(craftOnly, [craftOnly], [], 'task')).toMatchObject({ ok: true, kind: 'video' });
+
+    const attached = node('out', 'video', {
+      params: { duration: 4, ratio: '9:16', resolution: '720p' },
+      attachments: [{ id: 'ref-1', kind: 'video', mediaUrl: '/api/media/aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee', analysis: '缓慢推进靠近门把手' }],
+    });
+    const plan = planFilmGeneration(attached, [attached], [], 'task');
+    expect(plan).toMatchObject({ ok: true, kind: 'video' });
+    if (plan.ok && plan.kind === 'video') {
+      expect(plan.prompt).toContain('缓慢推进靠近门把手');
+      expect(plan.notice).toBeTruthy();
+    }
+  });
+
+  it('includes attached shots in film batch generation when prompt is empty', () => {
+    const film = node('film', 'film');
+    const empty = node('a', 'video', { params: { duration: 4 } });
+    const ready = node('b', 'video', {
+      framing: '中景',
+      params: { duration: 4, ratio: '9:16', resolution: '720p' },
+    });
+    const edges = [{ id: 'e1', from: 'a', to: 'film' }, { id: 'e2', from: 'b', to: 'film' }];
+    expect(filmHeldReason(film, [film, empty, ready], edges)).toContain('提示词');
+    expect(filmShotsToGenerate(film, [film, empty, ready], edges).map(item => item.id)).toEqual(['b']);
+  });
+
+  it('does not treat a title as footage analysis', () => {
+    const shot = node('out', 'video', { prompt: '跟拍', params: { duration: 4, ratio: '9:16', resolution: '720p' } });
+    const clip = node('clip', 'video', { title: '参考素材.mp4', mediaUrl: '/api/media/aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee' });
+    const notes = filmReferenceMotionNotes(filmRefs([shot, clip], [{ id: 'e', from: 'clip', to: 'out' }], 'out'));
+    expect(notes[0]).toContain('尚未完成画面分析');
+    expect(notes[0]).not.toContain('参考素材.mp4');
+  });
+
+  it('round-trips attachments through import and export', () => {
+    const graph = {
+      nodes: [node('shot', 'video', {
+        prompt: '',
+        attachments: [{ id: 'ref-1', kind: 'image', mediaUrl: '/api/media/aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee', note: '包装特写' }],
+      })],
+      edges: [],
+    };
+    const imported = importFilmGraph(exportFilmGraph(graph));
+    expect(imported.nodes[0].attachments?.[0]).toMatchObject({
+      kind: 'image',
+      mediaUrl: '/api/media/aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee',
+      note: '包装特写',
     });
   });
 });

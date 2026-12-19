@@ -228,3 +228,14 @@
 .video-canvas .video-ref-chip { font-size:11px; padding:3px 6px; background:var(--bg-subtle); border-radius:6px; }
 .video-legacy-overlay { position:fixed; inset:0; z-index:20; overflow:auto; background:var(--bg-surface); }
 .video-legacy-overlay > button { margin:12px; padding:8px 12px; }
+
+.video-canvas .video-node-attachments { margin-top: 10px; display: grid; gap: 8px; }
+.video-canvas .video-node-attachments-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; color: var(--text-secondary); font-size: 12px; }
+.video-canvas .video-attachment-row { display: grid; grid-template-columns: 56px 1fr auto; gap: 8px; align-items: start; padding: 8px; border: 1px solid var(--border-subtle); border-radius: 10px; background: var(--bg-subtle); }
+.video-canvas .video-attachment-thumb { width: 56px; height: 56px; border-radius: 8px; overflow: hidden; background: var(--bg-elevated); display: grid; place-items: center; font-size: 11px; color: var(--text-secondary); }
+.video-canvas .video-attachment-thumb img,
+.video-canvas .video-attachment-thumb video { width: 100%; height: 100%; object-fit: cover; }
+.video-canvas .video-attachment-meta { display: grid; gap: 4px; min-width: 0; }
+.video-canvas .video-attachment-meta strong { font-size: 12px; }
+.video-canvas .video-attachment-analysis { font-size: 11px; color: var(--text-secondary); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.video-canvas .video-attachment-meta input { width: 100%; box-sizing: border-box; height: 32px; padding: 4px 8px; font: inherit; color: var(--text-primary); background: var(--bg-elevated); border: 1px solid var(--border-subtle); border-radius: 7px; }

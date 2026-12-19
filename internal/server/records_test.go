@@ -59,6 +59,8 @@ func TestFilmCanvasRecord(t *testing.T) {
 		{"unknown kind", workflowRecord(map[string]any{"version": float64(1), "nodes": []any{filmNode("node-1", "audio")}, "edges": []any{}}), "短片画布格式无效。"},
 		{"shot craft fields", workflowRecord(map[string]any{"version": float64(1), "nodes": []any{withCraft(filmNode("shot-1", "video"), "中景", "推进", "建立情绪")}, "edges": []any{}}), ""},
 		{"drama too long", workflowRecord(map[string]any{"version": float64(1), "nodes": []any{withCraft(filmNode("shot-1", "video"), "中景", "推进", strings.Repeat("情", 2001))}, "edges": []any{}}), "短片画布格式无效。"},
+		{"shot attachments", workflowRecord(map[string]any{"version": float64(1), "nodes": []any{withAttachments(filmNode("shot-1", "video"), "/api/media/12345678-1234-1234-1234-123456789abc")}, "edges": []any{}}), ""},
+		{"attachment bad kind", workflowRecord(map[string]any{"version": float64(1), "nodes": []any{withBadAttachment(filmNode("shot-1", "video"))}, "edges": []any{}}), "短片画布格式无效。"},
 	}
 	for _, item := range cases {
 		t.Run(item.name, func(t *testing.T) {
@@ -83,5 +85,18 @@ func withCraft(node map[string]any, framing, camera, drama string) map[string]an
 	node["framing"] = framing
 	node["cameraMovement"] = camera
 	node["dramaAnalysis"] = drama
+	return node
+}
+
+
+func withAttachments(node map[string]any, url string) map[string]any {
+	node["attachments"] = []any{map[string]any{
+		"id": "ref-1", "kind": "video", "mediaUrl": url, "analysis": "缓慢横移跟随主体",
+	}}
+	return node
+}
+
+func withBadAttachment(node map[string]any) map[string]any {
+	node["attachments"] = []any{map[string]any{"id": "ref-1", "kind": "audio"}}
 	return node
 }
