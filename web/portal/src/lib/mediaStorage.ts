@@ -86,6 +86,15 @@ export async function persistRecordMedia<T>(value: T, userId: string | null): Pr
     delete target[blobKey]; delete target[dataKey];
   }
   await slot(row, 'blob', 'blobData', 'url', `${row.id}-media`);
+  if (Array.isArray((value as { images?: unknown[] }).images)) {
+    row.images = [];
+    for (const [index, original] of (value as { images: unknown[] }).images.entries()) {
+      const image = { ...(original as Record<string, unknown>) };
+      const imageId = typeof image.id === 'string' && image.id ? image.id : String(index);
+      await slot(image, 'blob', 'blobData', 'url', `${row.id}-${imageId}-image`);
+      row.images.push(image);
+    }
+  }
   if (row.coverUrl) row.coverUrl = await persistSource(row.coverUrl, `${row.id}-cover`, userId);
   if (Array.isArray(row.shots)) {
     row.shots = [];

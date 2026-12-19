@@ -4,6 +4,7 @@ import { account, assets, status } from '../composables/studioState';
 import { notify, uid } from '../composables/ui';
 import { request } from './api';
 import { newNode, vacantPosition, type CanvasData } from './canvas';
+import { ALBUM_LIMIT, mergeAlbum, withAlbumLock } from './canvasAlbum';
 import { batchEstimate, batchJobs, retryJob, runScenes, type BatchJob } from './canvasBatch';
 import type { CanvasStore } from './canvasEditor';
 import { executeImages, type CanvasOutput } from './canvasExecutor';
@@ -24,42 +25,66 @@ export function useCanvasRun(store: CanvasStore, user: string | null) {
   const notFiled = t('图片已保留，写入我的库失败。');
   onBeforeUnmount(() => controller.abort());
 
-  async function fileImage(data: CanvasData, blob: Blob, project: string) {
-    if (!here(project) || !data.mediaId || !data.params) return;
+  async function fileImage(nodeId: string, data: CanvasData, blob: Blob, project: string) {
+    if (!here(project) || !data.mediaId || !data.params || !nodeId) return;
+    if (!data.assetId) data.assetId = uid(); // A lost acknowledgement must retry the same work.
+    const albumId = data.assetId;
     if (data.mediaId.startsWith('local_') && account.value.mediaStorage === 'oss') {
       data.mediaId = await canvases.storeMedia(blob, data.mediaId.slice(6), user);
     }
-    const { aspectRatio, size } = data.params;
-    const asset: Asset = {
-      id: data.assetId ?? uid(), kind: 'image', status: 'completed', visibility: 'private', createdAt: Date.now(),
-      title: data.title, prompt: data.prompt ?? '', options: { aspect_ratio: aspectRatio, image_size: size, n: 1 },
-      blob, url: data.mediaId.startsWith('local_') ? undefined : `/api/media/${data.mediaId}`,
-    };
-    data.assetId = asset.id; // Retrying a lost acknowledgement must not duplicate a work.
     const resolution = await readImageResolution(blob).catch(() => undefined);
-    if (resolution) { asset.imageWidth = resolution.width; asset.imageHeight = resolution.height; }
     if (!here(project)) return;
-    await put('assets', asset, user);
-    if (!here(project)) return;
-    assets.value = [asset, ...assets.value.filter(a => a.id !== asset.id)];
-    delete data.error;
+    const { aspectRatio, size } = data.params;
+    const url = data.mediaId.startsWith('local_') ? undefined : `/api/media/${data.mediaId}`;
+    await withAlbumLock(albumId, async () => {
+      if (!here(project)) return;
+      const existing = assets.value.find(item => item.id === albumId);
+      const { asset, filed } = mergeAlbum(existing, {
+        albumId, nodeId, blob, url, title: data.title, prompt: data.prompt,
+        width: resolution?.width, height: resolution?.height, aspectRatio, size,
+      });
+      if (!filed) {
+        data.error = t('这组图已有 {n} 张，这张没有再写入。', { n: ALBUM_LIMIT });
+        return;
+      }
+      if (!here(project)) return;
+      await put('assets', asset, user);
+      if (!here(project)) return;
+      assets.value = existing
+        ? assets.value.map(item => item.id === albumId ? asset : item)
+        : [asset, ...assets.value.filter(item => item.id !== albumId)];
+      delete data.error;
+    });
+  }
+  async function claimCover(nodeId: string, albumId: string, project: string) {
+    await withAlbumLock(albumId, async () => {
+      if (!here(project)) return;
+      const existing = assets.value.find(item => item.id === albumId);
+      if (!existing || existing.kind !== 'image' || existing.coverNodeId) return;
+      const asset: Asset = { ...existing, coverNodeId: nodeId };
+      await put('assets', asset, user);
+      if (!here(project)) return;
+      assets.value = assets.value.map(item => item.id === albumId ? asset : item);
+    });
   }
   async function refile(data: CanvasData) {
     if (busy.value || !data.mediaId) return;
+    const nodeId = nodes.value.find(node => node.data === data)?.id;
+    if (!nodeId) return;
     const project = store.active.value.id;
     busy.value = true;
-    try { await fileImage(data, await read(data.mediaId), project); }
+    try { await fileImage(nodeId, data, await read(data.mediaId), project); }
     catch { notify(notFiled); }
     finally { busy.value = false; }
   }
-  async function accept(data: CanvasData, output: CanvasOutput, project: string) {
+  async function accept(nodeId: string, data: CanvasData, output: CanvasOutput, project: string) {
     if (!here(project)) return;
     if ('error' in output) { data.status = 'failed'; data.error = output.error; return; }
     try {
       data.mediaId = output.url ? storedId(output.url) : await canvases.storeMedia(output.blob, uid(), user, true);
       data.status = 'success';
       data.error = notFiled;
-      if (!data.mediaId.startsWith('local_') || account.value.mediaStorage !== 'oss') await fileImage(data, output.blob, project);
+      if (!data.mediaId.startsWith('local_') || account.value.mediaStorage !== 'oss') await fileImage(nodeId, data, output.blob, project);
     } catch {
       if (!data.mediaId) {
         data.status = 'failed';
@@ -67,11 +92,14 @@ export function useCanvasRun(store: CanvasStore, user: string | null) {
       }
     }
   }
-  function place(source: string, job: BatchJob, taskId: string, number: number) {
+  function place(source: string, job: BatchJob, taskId: string, number: number, albumId: string) {
     const parent = findNode(source)!;
     const anchor = { x: parent.position.x + 420, y: parent.position.y };
     const result = newNode(uid(), 'result', vacantPosition(nodes.value, 'result', store.stacked.value, anchor));
-    result.data = { taskId, status: 'queued', title: `${job.title.slice(0, 95)} ${number}`, prompt: job.prompt, params: { ...job.params }, referenceId: job.mediaId };
+    result.data = {
+      taskId, assetId: albumId, status: 'queued', title: `${job.title.slice(0, 95)} ${number}`,
+      prompt: job.prompt, params: { ...job.params }, referenceId: job.mediaId,
+    };
     addNodes(result);
     addEdges({ id: uid(), source, target: result.id, targetHandle: 'generate' });
     return result.id;
@@ -82,7 +110,11 @@ export function useCanvasRun(store: CanvasStore, user: string | null) {
     busy.value = true;
     try {
       const graph = store.graph();
-      const original = retryId ? findNode(retryId)?.data : undefined;
+      const retryNodeId = retryId;
+      const original = retryNodeId ? findNode(retryNodeId)?.data : undefined;
+      const hadAlbum = !!original?.assetId;
+      const albumId = original?.assetId || uid();
+      if (original && !original.assetId) original.assetId = albumId;
       const jobs = original ? [retryJob(original)] : batchJobs(graph, source, selected);
       if (keepOriginal) retryId = undefined;
       const retry = keepOriginal ? undefined : original;
@@ -105,7 +137,7 @@ export function useCanvasRun(store: CanvasStore, user: string | null) {
       }
       if (retry) { retry.taskId = taskId; retry.status = 'queued'; delete retry.error; }
       let number = 0;
-      const slots = jobs.map(job => Array.from({ length: job.params.count }, () => retryId || place(source, job, taskId, ++number)));
+      const slots = jobs.map(job => Array.from({ length: job.params.count }, () => retryId || place(source, job, taskId, ++number, albumId)));
       const dataOf = (id: string): CanvasData => findNode(id)!.data;
       let done = 0;
       function report() { progress.value = t('生成进度 {done} / {count}', { done, count }); }
@@ -115,6 +147,9 @@ export function useCanvasRun(store: CanvasStore, user: string | null) {
       // Persist the retry inputs before issuing the first billable request.
       if (!await store.save()) throw new Error(t('画布未保存，已停止生成。'));
       if (!here(project)) return;
+      // A legacy single image has no cover node. Claim it before extras append, or 再生成一张 would replace the cover.
+      if (hadAlbum && retryNodeId) await claimCover(retryNodeId, albumId, project);
+      if (!here(project)) return;
       await runScenes(jobs, signal, async (job, index) => {
         if (!here(project)) return;
         const rows = slots[index].map(dataOf);
@@ -123,7 +158,7 @@ export function useCanvasRun(store: CanvasStore, user: string | null) {
           const outputs = await executeImages(job, read, signal, status.value.imageMode as ImageEngineMode, user ?? 'guest');
           for (const [i, output] of outputs.entries()) {
             if (!here(project)) return;
-            await accept(rows[i], output, project);
+            await accept(slots[index][i], rows[i], output, project);
             done++; report();
           }
         } catch {
@@ -143,7 +178,9 @@ export function useCanvasRun(store: CanvasStore, user: string | null) {
         if (remaining) parent.error = t('有 {n} 张生成失败，可单独重试。', { n: remaining });
         else delete parent.error;
       }
-      if (results.some(row => row.mediaId && row.error)) notify(notFiled);
+      const unfiled = results.filter(row => row.mediaId && row.error);
+      if (unfiled.some(row => row.error === notFiled)) notify(notFiled);
+      else if (unfiled.length) notify(t('这组图已有 {n} 张，多出的图片没有再写入。', { n: ALBUM_LIMIT }));
       else notify(t('已生成 {ok} 张，失败 {failed} 张。', { ok: count - failed, failed }));
       store.focus(slots[0][0]);
     } catch (error) {

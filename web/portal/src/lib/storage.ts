@@ -115,6 +115,29 @@ async function encodeBlob(blob: Blob): Promise<string> {
     reader.onerror = reject; reader.readAsDataURL(blob);
   });
 }
+async function encodeImageList(images: unknown): Promise<unknown> {
+  if (!Array.isArray(images)) return images;
+  return Promise.all(images.map(async image => {
+    if (!image || typeof image !== 'object') return image;
+    const copy = { ...(image as Record<string, unknown>) };
+    if (copy.blob instanceof Blob) {
+      copy.blobData = await encodeBlob(copy.blob);
+      delete copy.blob;
+    }
+    if (typeof copy.url === 'string' && copy.url.startsWith('blob:')) delete copy.url;
+    return copy;
+  }));
+}
+function decodeImageList(row: { images?: unknown }) {
+  if (!Array.isArray(row.images)) return;
+  for (const image of row.images) {
+    if (!image || typeof image !== 'object') continue;
+    const frame = image as { blob?: Blob; blobData?: unknown };
+    if (typeof frame.blobData !== 'string') continue;
+    try { frame.blob = blobFromDataURL(frame.blobData); } catch { /* Keep url when the inline copy cannot be read. */ }
+    delete frame.blobData;
+  }
+}
 type WorkflowRecord = VideoWorkflowProject | FilmCanvasProject;
 type LocalRecord = (Conversation | Asset | WorkflowRecord) & { linkedAccountId?: string; blobData?: string };
 async function localRecords(store: 'conversations' | 'assets' | 'workflows'): Promise<LocalRecord[]> {
@@ -173,7 +196,8 @@ async function recordBody(value: Conversation | Asset | WorkflowRecord | LocalRe
   // stale full-record save can never republish or withdraw a work.
   if ('kind' in value && 'prompt' in value) delete item.visibility;
   if ('blob' in value && value.blob) { item.blobData = await encodeBlob(value.blob); delete item.blob; }
-  
+  if ('images' in value && Array.isArray(value.images)) item.images = await encodeImageList(value.images);
+
   // Handle workflow project blobs
   if ('shots' in value && Array.isArray(value.shots)) {
     item.shots = await Promise.all(value.shots.map(async (shot: any) => {
@@ -265,8 +289,9 @@ export async function getAll<T>(store: 'conversations' | 'assets' | 'workflows')
   if (accountId) {
     const { records: rawRecords } = await cloudRequest(store);
     const records = scrubRecordPrivacy(rawRecords);
-    if (store === 'assets') for (const row of records) if (row.blobData) {
-      row.blob = blobFromDataURL(row.blobData); delete row.blobData;
+    if (store === 'assets') for (const row of records) {
+      if (row.blobData) { row.blob = blobFromDataURL(row.blobData); delete row.blobData; }
+      decodeImageList(row);
     }
     if (store === 'workflows') for (const row of records) {
       // Restore blobs from blobData for workflow shots and media
@@ -295,8 +320,9 @@ export async function getAll<T>(store: 'conversations' | 'assets' | 'workflows')
     return records;
   }
   const rows = (await localRecords(store)).filter(row => !row.linkedAccountId);
-  if (store === 'assets') for (const row of rows) if ('kind' in row && !('messages' in row) && row.blobData) {
-    row.blob = blobFromDataURL(row.blobData); delete row.blobData;
+  if (store === 'assets') for (const row of rows) if ('kind' in row && !('messages' in row)) {
+    if (row.blobData) { row.blob = blobFromDataURL(row.blobData); delete row.blobData; }
+    decodeImageList(row);
   }
   if (store === 'workflows') for (const row of rows as any[]) {
     if (row.shots) {
@@ -383,6 +409,7 @@ async function writeLocalFallback(store: 'conversations' | 'assets' | 'workflows
   const rows = await localRecords(store);
   const item = { ...value } as LocalRecord & Record<string, unknown>;
   if ('blob' in value && value.blob) { item.blobData = await encodeBlob(value.blob); delete item.blob; }
+  if ('images' in value && Array.isArray(value.images)) item.images = await encodeImageList(value.images);
   // Handle workflow blobs in localStorage
   if ('shots' in value && Array.isArray(value.shots)) {
     item.shots = await Promise.all(value.shots.map(async (shot: any) => {

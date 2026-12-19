@@ -22,6 +22,19 @@ export interface WorkMetaChange {
   lrc?: boolean;
   cover?: boolean;
 }
+/** One frame of a product image set. The cover stays on the asset itself. */
+export interface AssetImage {
+  /** Result node id. Stable when that node is retried. Omitted on public gallery copies. */
+  id?: string;
+  url?: string;
+  /** Public gallery only: resized copy of `url` for the filmstrip. */
+  thumbnail?: string;
+  blob?: Blob;
+  title?: string;
+  prompt?: string;
+  imageWidth?: number;
+  imageHeight?: number;
+}
 export interface Asset {
   id: string; kind: MediaKind; prompt: string; createdAt: number;
   status: 'pending' | 'completed' | 'failed'; remoteId?: string; url?: string; blob?: Blob;
@@ -52,6 +65,10 @@ export interface Asset {
   modelLabel?: string;
   imageWidth?: number;
   imageHeight?: number;
+  /** Result node that produced the cover. Retries of that node replace the cover instead of appending. */
+  coverNodeId?: string;
+  /** Frames after the cover. Ecommerce canvas files one product set as one work. */
+  images?: AssetImage[];
   lrc?: string;
   lyricsUrl?: string;
   lrcUrl?: string;
