@@ -55,8 +55,6 @@
       </footer>
     </dialog>
 
-    <!-- A modal is in the fixed top layer. Print in normal page flow instead,
-         and gate printing on these actual images, not just the blob reads. -->
     <section v-show="rows.length" class="canvas-print-list" aria-hidden="true">
       <h1>{{ title }}</h1>
       <p v-show="!ready">{{ status }}</p>
