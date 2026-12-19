@@ -4,9 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -704,4 +706,163 @@ func galleryNotices(t *testing.T, db *store.DB, userID string) []store.Notificat
 		t.Fatalf("notifications %s: %v", userID, err)
 	}
 	return notes
+}
+
+func TestReferenceListPublishesAlbumFrames(t *testing.T) {
+	coverID := "01234567-89ab-cdef-0123-456789abcdef"
+	extraID := "abcdef01-2345-6789-abcd-ef0123456789"
+	inline := "data:image/png;base64,aaaa"
+	refs := referenceList(map[string]any{
+		"kind": "image",
+		"url":  "/api/media/" + coverID,
+		"images": []any{
+			map[string]any{"url": "/api/media/" + extraID},
+			map[string]any{"blobData": inline},
+			"junk",
+			map[string]any{"url": "https://evil.example/secret.png"},
+		},
+	}, "https://gallery.example")
+	var images []reference
+	for _, ref := range refs {
+		if ref.field == "url" && ref.id != coverID {
+			t.Fatalf("cover ref = %+v", ref)
+		}
+		if ref.field == "images" {
+			images = append(images, ref)
+		}
+	}
+	if len(images) != 2 {
+		t.Fatalf("album refs = %+v, want the stored frame and the inline frame", images)
+	}
+	if images[0].id != extraID || images[0].inline != nil {
+		t.Fatalf("stored frame = %+v", images[0])
+	}
+	if !strings.HasPrefix(images[1].id, "inline-") || images[1].inline == nil || images[1].inline.mime != "image/png" {
+		t.Fatalf("inline frame = %+v", images[1])
+	}
+
+	ignored := referenceList(map[string]any{
+		"kind":   "music",
+		"images": []any{map[string]any{"url": "/api/media/" + extraID}},
+	}, "https://gallery.example")
+	for _, ref := range ignored {
+		if ref.field == "images" {
+			t.Fatalf("non-image album was published: %+v", ref)
+		}
+	}
+}
+
+func TestReferenceListCapsAlbumFrames(t *testing.T) {
+	images := []any{"junk", map[string]any{"url": "https://evil.example/a.png"}}
+	for i := 0; i < maxAlbumImages+4; i++ {
+		images = append(images, map[string]any{
+			"url": fmt.Sprintf("/api/media/%08x-0000-4000-8000-%012x", i+1, i+1),
+		})
+	}
+	refs := referenceList(map[string]any{
+		"kind":   "image",
+		"url":    "/api/media/aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+		"images": images,
+	}, "https://gallery.example")
+	count := 0
+	for _, ref := range refs {
+		if ref.field != "images" {
+			continue
+		}
+		count++
+		if strings.Contains(ref.id, "evil") || ref.id == "" {
+			t.Fatalf("dropped frame was published: %+v", ref)
+		}
+	}
+	if count != maxAlbumImages {
+		t.Fatalf("album frames = %d, want %d", count, maxAlbumImages)
+	}
+}
+
+func TestProjectionPublishesAlbumCountOnly(t *testing.T) {
+	projectCount := func(n any) map[string]any {
+		return projection(
+			store.RecordWithBody{StudioRecord: store.StudioRecord{Key: "record"}},
+			map[string]any{
+				"kind": "image", "prompt": "set",
+				"options": map[string]any{"n": n},
+				"images":  []any{map[string]any{"url": "/api/media/01234567-89ab-cdef-0123-456789abcdef"}},
+			},
+			nil,
+		)
+	}
+	published := projectCount(float64(3))
+	if _, ok := published["images"]; ok {
+		t.Fatalf("private album frames were copied: %v", published["images"])
+	}
+	options := published["options"].(map[string]any)
+	if options["n"] != float64(3) {
+		t.Fatalf("n = %v, want 3", options["n"])
+	}
+	if projectCount(float64(maxAlbumImages))["options"].(map[string]any)["n"] != float64(maxAlbumImages) {
+		t.Fatal("an album of the maximum size was dropped")
+	}
+	for _, n := range []any{float64(1), float64(2.5), float64(maxAlbumImages + 1), 3} {
+		if got, ok := projectCount(n)["options"].(map[string]any)["n"]; ok {
+			t.Fatalf("n %v was published as %v", n, got)
+		}
+	}
+}
+
+func TestPublishAlbumFrameUsesPublicPaths(t *testing.T) {
+	key := strings.Repeat("a", 64)
+	id := "01234567-89ab-cdef-0123-456789abcdef"
+	rows := map[string]*store.MediaObject{
+		id: {ID: id, Owner: "user:owner", Mime: "image/png"},
+	}
+	asset := map[string]any{}
+	publishAlbumFrame(asset, key, "owner", "image", reference{field: "images", id: id}, rows)
+	frames, _ := asset["images"].([]any)
+	if len(frames) != 1 {
+		t.Fatalf("frames = %v", asset["images"])
+	}
+	frame := frames[0].(map[string]any)
+	want := "/api/gallery/media/" + key + ".images." + id
+	if frame["url"] != want {
+		t.Fatalf("url = %v, want %s", frame["url"], want)
+	}
+	if frame["thumbnail"] != want+"?w="+strconv.Itoa(media.ThumbnailWidth) {
+		t.Fatalf("thumbnail = %v", frame["thumbnail"])
+	}
+	if _, ok := frame["blobData"]; ok {
+		t.Fatal("album frame leaked blob data")
+	}
+
+	asset = map[string]any{}
+	rows[id].Owner = "user:other"
+	publishAlbumFrame(asset, key, "owner", "image", reference{field: "images", id: id}, rows)
+	if _, ok := asset["images"]; ok {
+		t.Fatalf("foreign media was published: %v", asset["images"])
+	}
+	rows[id].Owner = "user:owner"
+	rows[id].Mime = "text/plain"
+	publishAlbumFrame(asset, key, "owner", "image", reference{field: "images", id: id}, rows)
+	if _, ok := asset["images"]; ok {
+		t.Fatalf("non-image media was published: %v", asset["images"])
+	}
+
+	asset = map[string]any{}
+	inlineID := "inline-" + strings.Repeat("ab", 32)
+	publishAlbumFrame(asset, key, "owner", "image", reference{
+		field: "images", id: inlineID, inline: &inlineMedia{mime: "image/png", payload: "aaaa"},
+	}, nil)
+	frames, _ = asset["images"].([]any)
+	if len(frames) != 1 {
+		t.Fatalf("inline frames = %v", asset["images"])
+	}
+	frame = frames[0].(map[string]any)
+	if frame["url"] != "/api/gallery/media/"+key+".images."+inlineID {
+		t.Fatalf("inline url = %v", frame["url"])
+	}
+	if _, ok := frame["thumbnail"]; ok {
+		t.Fatalf("inline frame should not advertise a resized copy: %v", frame["thumbnail"])
+	}
+	if strings.Contains(fmt.Sprint(frame["url"]), "/api/media/") {
+		t.Fatalf("inline frame leaked a private media path: %v", frame["url"])
+	}
 }

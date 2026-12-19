@@ -280,6 +280,30 @@ func (m *Manager) PersistServerRecordMedia(ctx context.Context, value any, ident
 		}
 		row["shots"] = nextShots
 	}
+	if images, ok := row["images"].([]any); ok {
+		nextImages := make([]any, 0, len(images))
+		for index, rawImage := range images {
+			original, ok := rawImage.(map[string]any)
+			if !ok {
+				nextImages = append(nextImages, rawImage)
+				continue
+			}
+			image := make(map[string]any, len(original))
+			for key, entry := range original {
+				image[key] = entry
+			}
+			delete(image, "blob")
+			imageID, _ := image["id"].(string)
+			if imageID == "" {
+				imageID = strconv.Itoa(index)
+			}
+			if err := slot(image, "blobData", "url", recordID+"-"+imageID+"-image"); err != nil {
+				return nil, err
+			}
+			nextImages = append(nextImages, image)
+		}
+		row["images"] = nextImages
+	}
 	if err := persistFilmNodes(ctx, m, row, recordID, identity); err != nil {
 		return nil, err
 	}

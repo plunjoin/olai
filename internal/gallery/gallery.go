@@ -38,6 +38,8 @@ const (
 	maxTagRunes = 24
 	// maxTitleRunes matches the portal's work-title cap.
 	maxTitleRunes = 80
+	// maxAlbumImages caps extra frames published beside an image cover.
+	maxAlbumImages = 24
 	// heatScanLimit bounds how many works the hot ranking reads in one request.
 	// A self-hosted gallery is expected to stay far below this; the bound keeps
 	// a pathological database from pinning a request indefinitely.
@@ -62,7 +64,7 @@ var (
 	recordKeyRE     = regexp.MustCompile(`^[a-f0-9]{64}$`)
 	uuidPattern     = `[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}`
 	handleRE        = regexp.MustCompile(`(?i)^/api/media/(` + uuidPattern + `)$`)
-	publicRE        = regexp.MustCompile(`^([a-f0-9]{64})\.(url|coverUrl|lyricsUrl|lrcUrl)\.(` + uuidPattern + `|inline-[a-f0-9]{64})$`)
+	publicRE        = regexp.MustCompile(`^([a-f0-9]{64})\.(url|coverUrl|lyricsUrl|lrcUrl|images)\.(` + uuidPattern + `|inline-[a-f0-9]{64})$`)
 	dataHeaderRE    = regexp.MustCompile(`(?i)^data:([a-z0-9.+/-]+)(?:;charset=[a-z0-9_-]+)?;base64$`)
 	base64RE        = regexp.MustCompile(`^[A-Za-z0-9+/]*={0,2}$`)
 	durationRE      = regexp.MustCompile(`^(?:auto|1:1|16:9|9:16|4:3|3:4|3:2|2:3|21:9)$`)
@@ -94,7 +96,7 @@ func errorf(status int, code, message string) *media.Error {
 
 func accepts(kind, field, mime string) bool {
 	switch field {
-	case "coverUrl":
+	case "coverUrl", "images":
 		return regexp.MustCompile(`^image/(?:png|jpeg|webp|gif|avif|bmp)$`).MatchString(mime)
 	case "lyricsUrl":
 		return mime == "text/plain"
@@ -185,6 +187,21 @@ func inlineMediaValue(value any, kind, field string) *inlineMedia {
 	return &inlineMedia{mime: mime, payload: payload}
 }
 
+func oneReference(kind, field string, value, blobData any, origin string) (reference, bool) {
+	inline := inlineMediaValue(blobData, kind, field)
+	if inline == nil {
+		inline = inlineMediaValue(value, kind, field)
+	}
+	if inline != nil {
+		sum := sha256.Sum256([]byte(inline.mime + ":" + inline.payload))
+		return reference{field: field, id: "inline-" + hex.EncodeToString(sum[:]), inline: inline}, true
+	}
+	if id := mediaID(value, origin); id != "" {
+		return reference{field: field, id: id}, true
+	}
+	return reference{}, false
+}
+
 func referenceList(value map[string]any, origin string) []reference {
 	kind, _ := value["kind"].(string)
 	var out []reference
@@ -194,23 +211,52 @@ func referenceList(value map[string]any, origin string) []reference {
 				continue
 			}
 		}
-		var inline *inlineMedia
+		var blobData any
 		if field == "url" {
-			inline = inlineMediaValue(value["blobData"], kind, field)
+			blobData = value["blobData"]
 		}
-		if inline == nil {
-			inline = inlineMediaValue(value[field], kind, field)
+		if ref, ok := oneReference(kind, field, value[field], blobData, origin); ok {
+			out = append(out, ref)
 		}
-		if inline != nil {
-			sum := sha256.Sum256([]byte(inline.mime + ":" + inline.payload))
-			out = append(out, reference{field: field, id: "inline-" + hex.EncodeToString(sum[:]), inline: inline})
-			continue
-		}
-		if id := mediaID(value[field], origin); id != "" {
-			out = append(out, reference{field: field, id: id})
+	}
+	if kind == "image" {
+		images, _ := value["images"].([]any)
+		added := 0
+		for _, raw := range images {
+			if added >= maxAlbumImages {
+				break
+			}
+			image, ok := raw.(map[string]any)
+			if !ok {
+				continue
+			}
+			if ref, ok := oneReference(kind, "images", image["url"], image["blobData"], origin); ok {
+				out = append(out, ref)
+				added++
+			}
 		}
 	}
 	return out
+}
+
+func publishAlbumFrame(asset map[string]any, key, userID, kind string, ref reference, rows map[string]*store.MediaObject) {
+	mime := ""
+	if ref.inline != nil {
+		mime = ref.inline.mime
+	} else {
+		row := rows[ref.id]
+		if row == nil || row.Owner != "user:"+userID || !accepts(kind, ref.field, row.Mime) {
+			return
+		}
+		mime = row.Mime
+	}
+	publicURL := fmt.Sprintf("/api/gallery/media/%s.%s.%s", key, ref.field, ref.id)
+	frame := map[string]any{"url": publicURL}
+	if ref.inline == nil && strings.HasPrefix(mime, "image/") {
+		frame["thumbnail"] = fmt.Sprintf("%s?w=%d", publicURL, media.ThumbnailWidth)
+	}
+	frames, _ := asset["images"].([]any)
+	asset["images"] = append(frames, frame)
 }
 
 func truncate(value string, max int) string {
@@ -254,6 +300,9 @@ func projection(record store.RecordWithBody, value map[string]any, secrets []str
 	}
 	if size, ok := options["image_size"].(string); ok && (size == "1K" || size == "2K" || size == "4K") {
 		outputOptions["image_size"] = size
+	}
+	if count, ok := numberField(options["n"]); ok && count == math.Trunc(count) && count >= 2 && count <= float64(maxAlbumImages) {
+		outputOptions["n"] = count
 	}
 	if resolution, ok := options["resolution"].(string); ok {
 		resolution = strings.ToLower(resolution)
@@ -579,6 +628,10 @@ func (m *Manager) projectCandidates(ctx context.Context, items []candidate, view
 		kind, _ := item.value["kind"].(string)
 		asset := projection(item.record, item.value, secrets)
 		for _, ref := range item.refs {
+			if ref.field == "images" {
+				publishAlbumFrame(asset, item.record.Key, item.record.UserID, kind, ref, mediaRows)
+				continue
+			}
 			if ref.inline != nil {
 				asset[ref.field] = fmt.Sprintf("/api/gallery/media/%s.%s.%s", item.record.Key, ref.field, ref.id)
 				if ref.field == "coverUrl" {
