@@ -145,6 +145,71 @@
       />
     </label>
 
+    <template v-if="data.kind === 'video'">
+      <label class="video-node-field nodrag nopan nowheel">
+        <span>{{ t('景别和机位') }}</span>
+        <input
+          v-model="data.framing"
+          maxlength="200"
+          :placeholder="t('例如：中景、特写、俯拍')"
+          @focus="emit('editing', true)"
+          @blur="emit('editing', false)"
+        />
+      </label>
+      <label class="video-node-field nodrag nopan nowheel">
+        <span>{{ t('运镜') }}</span>
+        <input
+          v-model="data.cameraMovement"
+          maxlength="200"
+          :placeholder="t('例如：固定、推进、横移、跟随')"
+          @focus="emit('editing', true)"
+          @blur="emit('editing', false)"
+        />
+      </label>
+      <label class="video-node-field nodrag nopan nowheel">
+        <span>{{ t('剧作分析') }}</span>
+        <textarea
+          v-model="data.dramaAnalysis"
+          rows="3"
+          maxlength="2000"
+          :placeholder="t('这一镜在故事里做什么、情绪，以及和前后分镜怎么衔接')"
+          @focus="emit('editing', true)"
+          @blur="emit('editing', false)"
+        />
+      </label>
+      <div class="video-node-attachments nodrag nopan">
+        <div class="video-node-attachments-head">
+          <span>{{ t('本镜参考') }}</span>
+          <div class="canvas-row">
+            <button type="button" :disabled="busy || attachmentsFull" @click="emit('attachRef', id, 'image')">{{ t('挂参考图') }}</button>
+            <button type="button" :disabled="busy || attachmentsFull" @click="emit('attachRef', id, 'video')">{{ t('挂参考视频') }}</button>
+          </div>
+        </div>
+        <p v-if="!attachments.length" class="video-film-note">{{ t('直接挂在这个分镜上，不必另建节点再连线。连线参考仍然可用。') }}</p>
+        <div v-for="item in attachments" :key="item.id" class="video-attachment-row">
+          <div class="video-attachment-thumb">
+            <img v-if="item.kind === 'image' && attachmentUrl(item)" :src="attachmentUrl(item)" alt="" />
+            <video v-else-if="item.kind === 'video' && attachmentUrl(item)" :src="attachmentUrl(item)" muted playsinline />
+            <span v-else>{{ item.kind === 'image' ? t('图片') : t('视频') }}</span>
+          </div>
+          <div class="video-attachment-meta">
+            <strong>{{ item.kind === 'image' ? t('参考图') : t('参考视频') }}</strong>
+            <span v-if="item.analysis" class="video-attachment-analysis">{{ item.analysis }}</span>
+            <span v-else-if="item.kind === 'video'" class="video-film-note">{{ t('生成时会抽帧分析画面') }}</span>
+            <input
+              v-model="item.note"
+              maxlength="1000"
+              :placeholder="t('可选备注')"
+              @focus="emit('editing', true)"
+              @blur="emit('editing', false)"
+            />
+          </div>
+          <button type="button" :aria-label="t('移除参考')" @click="emit('removeAttachment', id, item.id)"><X :size="12" /></button>
+        </div>
+      </div>
+      <p v-if="videoRefNotice" class="video-node-notice" role="status">{{ videoRefNotice }}</p>
+    </template>
+
     <template v-if="data.kind === 'image'">
       <div class="canvas-parameter nodrag nopan">
         <span>{{ t('图片比例') }}</span>
@@ -258,7 +323,7 @@
         </button>
       </template>
       <template v-else-if="data.kind === 'video' && fedFilm">
-        <button v-if="!running" type="button" class="video-shot-side" :disabled="uploading || (!displayUrl && !data.prompt.trim())" @click="emit('run', id)">
+        <button v-if="!running" type="button" class="video-shot-side" :disabled="uploading || (!displayUrl && !shotReady)" @click="emit('run', id)">
           <Play :size="15" />{{ displayUrl ? t('重做这一段') : t('先看这一段') }}
         </button>
         <button v-else type="button" class="video-cancel-btn" @click="emit('cancel', id)">
@@ -313,8 +378,8 @@ import { ChevronDown, ChevronUp, Clapperboard, Download, GripHorizontal, Image a
 import Select from '../ui/Select.vue';
 import {
   FILM_IMAGE_RATIOS, FILM_IMAGE_SIZES, FILM_LIMITS, FILM_VIDEO_RATIOS, FILM_VIDEO_RESOLUTIONS,
-  filmFedBy, filmHeldReason, filmShotSpan, filmShotsToGenerate, planFilmAssembly,
-  type FilmAssemblyShot, type FilmNode, type FilmRef, type FilmVideoMode,
+  filmFedBy, filmHeldReason, filmShotSpan, filmShotsToGenerate, planFilmAssembly, shotAttachments, shotReadyForGeneration,
+  type FilmAssemblyShot, type FilmNode, type FilmRef, type FilmShotAttachment, type FilmVideoMode,
 } from '../../lib/filmCanvas';
 import { modelPriceLabel } from '../../lib/modelPrices';
 import type { PublicModel } from '../../lib/types';
@@ -339,6 +404,8 @@ const emit = defineEmits<{
   disconnect: [fromId: string];
   upload: [nodeId: string];
   library: [nodeId: string];
+  attachRef: [nodeId: string, kind: 'image' | 'video'];
+  removeAttachment: [nodeId: string, attachmentId: string];
   download: [nodeId: string];
   duplicate: [nodeId: string];
   run: [nodeId: string];
@@ -383,8 +450,11 @@ const pendingCount = computed(() => props.data.kind === 'film' ? filmShotsToGene
 const assemblyReady = computed(() => props.data.kind === 'film' && planFilmAssembly(props.data, props.graphNodes, props.graphEdges).ok);
 const totalSeconds = computed(() => shots.value.reduce((sum, shot) => sum + shot.duration, 0));
 function shotSummary(shot: FilmAssemblyShot) {
+  const craft = [shot.node.framing?.trim(), shot.node.cameraMovement?.trim()].filter(Boolean).join(' · ');
   const prompt = shot.node.prompt.trim();
+  if (craft && prompt) return craft + ' — ' + prompt;
   if (prompt) return prompt;
+  if (craft) return craft;
   const label = t('分镜 {index}', { index: shot.index });
   return shot.node.title !== label ? shot.node.title : '';
 }
@@ -395,6 +465,28 @@ function shotMark(shot: FilmAssemblyShot) {
   return seconds;
 }
 const fedFilm = computed(() => props.data.kind === 'video' ? filmFedBy(props.data.id, props.graphNodes, props.graphEdges) : undefined);
+const attachments = computed(() => shotAttachments(props.data));
+const attachmentsFull = computed(() => attachments.value.length >= FILM_LIMITS.shotAttachments);
+const shotReady = computed(() => shotReadyForGeneration(props.data, props.incoming));
+const attachmentObjectUrls = new Map<string, string>();
+function attachmentUrl(item: FilmShotAttachment) {
+  if (item.mediaBlob) {
+    const existing = attachmentObjectUrls.get(item.id);
+    if (existing) return existing;
+    const url = URL.createObjectURL(item.mediaBlob);
+    attachmentObjectUrls.set(item.id, url);
+    return url;
+  }
+  return item.mediaUrl || '';
+}
+watch(attachments, () => {
+  const live = new Set(attachments.value.map(item => item.id));
+  for (const [id, url] of [...attachmentObjectUrls.entries()]) {
+    if (live.has(id)) continue;
+    URL.revokeObjectURL(url);
+    attachmentObjectUrls.delete(id);
+  }
+}, { deep: true });
 const blockReason = computed(() => {
   if (props.data.kind !== 'film' || assemblyReady.value) return '';
   return filmHeldReason(props.data, props.graphNodes, props.graphEdges);
@@ -410,8 +502,14 @@ const videoResolutionOptions = FILM_VIDEO_RESOLUTIONS.map(value => ({ value, lab
 
 const promptPlaceholder = computed(() => {
   if (props.data.kind === 'image') return t('描述想生成的画面，连入图片可作参考…');
-  if (props.data.kind === 'video') return fedFilm.value ? t('这一段画面里发生什么') : t('描述视频画面与动作，可连入首帧图片或文本…');
+  if (props.data.kind === 'video') return fedFilm.value ? t('这一段画面里发生什么') : t('描述视频画面与动作，可连入首帧图片、参考视频或文本…');
   return t('输入想法或要求，让 AI 生成文本正文…');
+});
+
+const videoRefNotice = computed(() => {
+  if (props.data.kind !== 'video') return '';
+  if (!props.incoming.some(ref => ref.node.kind === 'video')) return '';
+  return t('参考视频不能直接传给视频接口，生成时会把动作和运镜说明写进提示词。');
 });
 
 const runLabel = computed(() => {
@@ -428,6 +526,8 @@ watch(() => props.previewBlob, blob => {
 
 onBeforeUnmount(() => {
   if (blobUrl.value) URL.revokeObjectURL(blobUrl.value);
+  for (const url of attachmentObjectUrls.values()) URL.revokeObjectURL(url);
+  attachmentObjectUrls.clear();
 });
 
 const displayUrl = computed(() => blobUrl.value || props.data.mediaUrl || '');

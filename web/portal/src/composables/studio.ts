@@ -1,5 +1,6 @@
 import { request, safeMediaURL } from '../lib/api';
 import { downloadImageAlbum } from '../lib/imageDownload';
+import { syncAllCanvasAlbums } from '../lib/canvasAlbumSync';
 import type { Asset, Conversation, Settings } from '../lib/types';
 import { loadMemoryState } from '../lib/memory';
 import { loadStatus } from '../lib/status';
@@ -74,6 +75,9 @@ export async function initStudio(): Promise<void> {
         : asset).sort((a, b) => b.createdAt - a.createdAt);
       assets.value = recovered;
       await Promise.all(recovered.filter(asset => asset.status === 'failed').map(asset => put('assets', asset).catch(() => {})));
+      try {
+        assets.value = await syncAllCanvasAlbums(account.value.user?.id ?? null, assets.value);
+      } catch { /* Existing separate works stay until the next load. */ }
       ready.value = true;
       void loadStatus().then(value => { status.value = value; });
       void refreshModels();
@@ -120,6 +124,9 @@ export async function runGuestSync(userId: string) {
       if (account.value.user?.id !== userId) return;
       conversations.value = (chats || []).map(conversation => ({ ...conversation, messages: Array.isArray(conversation?.messages) ? conversation.messages : [] })).sort((a, b) => b.updatedAt - a.updatedAt);
       assets.value = (works || []).filter(Boolean).sort((a, b) => b.createdAt - a.createdAt);
+      try {
+        assets.value = await syncAllCanvasAlbums(userId, assets.value);
+      } catch { /* Existing separate works stay until the next load. */ }
     }
   } catch (error) {
     syncFailures.value = [...syncFailures.value, t('游客记录后台同步未完成，本地内容已保留。{detail}', { detail: error instanceof Error ? error.message : t('请重试。') })];

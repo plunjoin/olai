@@ -181,6 +181,36 @@ func (m *Manager) buildChat(input map[string]any, choice *models.Choice, price *
 			"minSeconds": itoa(int(minSeconds)),
 			"maxSeconds": itoa(int(maxSeconds)),
 		})}}
+	case "analyze-frames":
+		rawFrames, ok := input["frames"].([]any)
+		if !ok || len(rawFrames) == 0 || len(rawFrames) > 6 {
+			return nil, invalid()
+		}
+		var parts []any
+		note := ""
+		if input["note"] != nil {
+			var err error
+			if note, err = text(input["note"], 2000); err != nil {
+				return nil, err
+			}
+		}
+		intro := "下面是参考视频按时间顺序抽的若干帧。请根据画面写出可直接用于视频生成提示词的运镜与动作说明：主体、运动方向、镜头推进/拉远/横移/跟随等、景别变化、节奏。只写观察结论，不要开场白，不要编号列表标题。"
+		if note != "" {
+			intro += "\n用户备注：" + note
+		}
+		parts = append(parts, map[string]any{"type": "text", "text": intro})
+		for _, item := range rawFrames {
+			frame, err := text(item, 6*1024*1024)
+			if err != nil {
+				return nil, err
+			}
+			if !strings.HasPrefix(frame, "data:image/") {
+				return nil, invalid()
+			}
+			parts = append(parts, map[string]any{"type": "image_url", "image_url": map[string]any{"url": frame}})
+		}
+		system = "你是短片分镜参考分析助手。根据抽帧描述运镜与动作，供后续视频生成使用。"
+		messages = []any{map[string]any{"role": "user", "content": parts}}
 	case "workflow-script", "workflow-shots":
 		elements, err := workflowInput(input)
 		if err != nil {

@@ -59,6 +59,9 @@
         <template v-if="selected">
           <label>{{ t('名称') }}<input v-model="selected.title" maxlength="120" @change="commit" /></label>
           <label>{{ t('提示词') }}<textarea v-model="selected.prompt" rows="5" maxlength="8000" @change="commit" /></label>
+          <label v-if="selected.kind === 'video'">{{ t('景别和机位') }}<input v-model="selected.framing" maxlength="200" :placeholder="t('例如：中景、特写、俯拍')" @change="commit" /></label>
+          <label v-if="selected.kind === 'video'">{{ t('运镜') }}<input v-model="selected.cameraMovement" maxlength="200" :placeholder="t('例如：固定、推进、横移、跟随')" @change="commit" /></label>
+          <label v-if="selected.kind === 'video'">{{ t('剧作分析') }}<textarea v-model="selected.dramaAnalysis" rows="3" maxlength="2000" :placeholder="t('这一镜在故事里做什么、情绪，以及和前后分镜怎么衔接')" @change="commit" /></label>
           <p v-if="selected.kind === 'film'" class="film-hint">{{ t('成片由连入的分镜在本机拼接，不单独生成。') }}</p>
           <label v-if="selected.kind === 'text'">{{ t('正文') }}<textarea v-model="selected.content" rows="6" maxlength="8000" @change="commit" /></label>
           <p v-if="selected.kind === 'text'" class="film-hint">{{ t('连入的文本会拼进下游提示词。') }}</p>
@@ -394,7 +397,7 @@ async function runSelected() {
   const node = selected.value;
   if (!node || running.value || uploading.value) return;
   const plan = planFilmGeneration(node, graph.nodes, graph.edges, props.videoMode);
-  notice.value = plan.ok && plan.kind !== 'video' ? plan.notice || '' : '';
+  notice.value = plan.ok ? plan.notice || '' : '';
   if (!plan.ok) {
     node.status = 'failed';
     node.error = plan.reason;
