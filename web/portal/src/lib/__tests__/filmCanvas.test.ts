@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   FILM_LIMITS, assignFilmBoard, composeFilmPrompt, connectFilm, createFilmProject, createStarterFilmProject, exportFilmGraph,
-  filmHeldReason, filmRefs, filmShotsToGenerate, filmStoryPrompt, importFilmGraph, planFilmAssembly, planFilmGeneration, removeFilmNode, reorderFilmShot, settleFilmProject, vacantFilmPosition,
+  filmCraftLines, filmHeldReason, filmReferenceMotionNotes, filmRefs, filmShotsToGenerate, filmStoryPrompt, importFilmGraph, planFilmAssembly, planFilmGeneration, removeFilmNode, reorderFilmShot, settleFilmProject, vacantFilmPosition,
   type FilmNode,
 } from '../filmCanvas';
 
@@ -76,12 +76,18 @@ describe('film canvas references', () => {
 });
 
 describe('film generation plan', () => {
-  it('refuses a 13 second video, a video reference and a second image', () => {
+  it('refuses a second image but keeps a video reference as motion notes', () => {
     const video = node('out', 'video', { prompt: 'dance', params: { duration: 13, ratio: '9:16', resolution: '720p' } });
-    const nodes = [video, node('a', 'image', { mediaUrl: '/api/media/1' }), node('b', 'image', { mediaUrl: '/api/media/2' }), node('clip', 'video')];
+    const nodes = [video, node('a', 'image', { mediaUrl: '/api/media/1' }), node('b', 'image', { mediaUrl: '/api/media/2' }), node('clip', 'video', { prompt: 'spin left', title: 'ref clip' })];
     const images = [{ id: 'e1', from: 'a', to: 'out' }, { id: 'e2', from: 'b', to: 'out' }];
     expect(planFilmGeneration(video, nodes, images, 'task').ok).toBe(false);
-    expect(planFilmGeneration(video, nodes, [{ id: 'e1', from: 'clip', to: 'out' }], 'task').ok).toBe(false);
+    const withClip = planFilmGeneration(video, nodes, [{ id: 'e1', from: 'clip', to: 'out' }], 'task');
+    expect(withClip).toMatchObject({ ok: true, kind: 'video', seconds: 13 });
+    if (withClip.ok && withClip.kind === 'video') {
+      expect(withClip.notice).toBeTruthy();
+      expect(withClip.prompt).toContain('spin left');
+      expect(withClip.prompt).toContain('@视频1');
+    }
     const one = node('out', 'video', { prompt: 'dance', params: { duration: 4, ratio: '9:16', resolution: '720p' } });
     const plan = planFilmGeneration(one, [one, nodes[1]], [{ id: 'e1', from: 'a', to: 'out' }], 'task');
     expect(plan).toMatchObject({ ok: true, kind: 'video', seconds: 4 });
@@ -293,5 +299,69 @@ describe('film canvas projects', () => {
     expect(graph.nodes.map(item => item.id)).toEqual(['b']);
     expect(graph.edges).toHaveLength(0);
     expect(FILM_LIMITS.nodes).toBe(80);
+  });
+});
+
+describe('film shot craft', () => {
+  it('composes framing, camera movement and drama into the prompt', () => {
+    const shot = node('out', 'video', {
+      prompt: '她推开门',
+      framing: '中近景',
+      cameraMovement: '缓慢推进',
+      dramaAnalysis: '建立紧张感，承接上一镜的脚步声',
+    });
+    const prompt = composeFilmPrompt(shot, []);
+    expect(filmCraftLines(shot).join(String.fromCharCode(10))).toContain('中近景');
+    expect(prompt).toContain('中近景');
+    expect(prompt).toContain('缓慢推进');
+    expect(prompt).toContain('建立紧张感');
+    expect(prompt).toContain('她推开门');
+  });
+
+  it('turns a connected reference video into motion notes instead of rejecting', () => {
+    const shot = node('out', 'video', { prompt: '跟上她', params: { duration: 4, ratio: '9:16', resolution: '720p' } });
+    const clip = node('clip', 'video', { prompt: '右横移跟随', cameraMovement: '横移', title: '参考跟拍' });
+    const refs = filmRefs([shot, clip], [{ id: 'e', from: 'clip', to: 'out' }], 'out');
+    expect(filmReferenceMotionNotes(refs)[0]).toContain('右横移跟随');
+    const plan = planFilmGeneration(shot, [shot, clip], [{ id: 'e', from: 'clip', to: 'out' }], 'task');
+    expect(plan).toMatchObject({ ok: true, kind: 'video' });
+    if (plan.ok && plan.kind === 'video') {
+      expect(plan.notice).toBeTruthy();
+      expect(plan.prompt).toContain('右横移跟随');
+      expect(plan.prompt).toContain('横移');
+    }
+  });
+
+  it('round-trips craft fields through import and export', () => {
+    const graph = {
+      nodes: [node('shot', 'video', { prompt: 'a', framing: '特写', cameraMovement: '固定', dramaAnalysis: '情绪落点' })],
+      edges: [],
+    };
+    const exported = exportFilmGraph(graph);
+    const imported = importFilmGraph(exported);
+    expect(imported.nodes[0]).toMatchObject({
+      framing: '特写',
+      cameraMovement: '固定',
+      dramaAnalysis: '情绪落点',
+    });
+  });
+
+  it('loads craft fields from legacy saved top-level node fields', () => {
+    const imported = importFilmGraph({
+      version: 1,
+      nodes: [{
+        id: 'shot-1', kind: 'video', title: '分镜 1',
+        x: 0, y: 0, width: 320, height: 500,
+        prompt: '旧画布', content: '',
+        framing: '远景', cameraMovement: '拉远', dramaAnalysis: '收束全场',
+        params: { duration: 4, ratio: '9:16', resolution: '720p' },
+      }],
+      edges: [],
+    });
+    expect(imported.nodes[0]).toMatchObject({
+      framing: '远景',
+      cameraMovement: '拉远',
+      dramaAnalysis: '收束全场',
+    });
   });
 });

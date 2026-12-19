@@ -7,6 +7,17 @@
 .video-canvas .video-node-field { display: block; margin-top: 10px; }
 .video-canvas .video-node-field span { display: block; margin-bottom: 5px; color: var(--text-secondary); font-size: 12px; }
 .video-canvas .video-node-field textarea { min-height: 60px; }
+.video-canvas .video-node-field input {
+  width: 100%;
+  box-sizing: border-box;
+  height: 36px;
+  padding: 4px 8px;
+  font: inherit;
+  color: var(--text-primary);
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-subtle);
+  border-radius: 7px;
+}
 .video-canvas .video-node-refs { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 8px; }
 .video-canvas .video-ref-chip { padding: 3px 6px; border-radius: 5px; background: var(--canvas-tint); font-size: 11px; }
 .video-canvas .video-node-icon { margin-left: auto; }

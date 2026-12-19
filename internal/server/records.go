@@ -258,6 +258,23 @@ func filmCanvasError(value map[string]any) string {
 				return "短片节点正文过长。"
 			}
 		}
+		for _, item := range []struct {
+			field string
+			max   int
+		}{
+			{"framing", 200},
+			{"cameraMovement", 200},
+			{"dramaAnalysis", 2000},
+		} {
+			raw, exists := node[item.field]
+			if !exists || raw == nil {
+				continue
+			}
+			text, ok := raw.(string)
+			if !ok || utf8.RuneCountInString(text) > item.max {
+				return "短片画布格式无效。"
+			}
+		}
 		if !filmCoord(node["x"], -100000, 100000) || !filmCoord(node["y"], -100000, 100000) ||
 			!filmCoord(node["width"], 40, 4000) || !filmCoord(node["height"], 40, 4000) {
 			return "短片画布格式无效。"

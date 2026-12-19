@@ -345,9 +345,9 @@ async function assembleFilm(id: string) {
         number: shot.index,
         duration: shot.duration,
         trimIn: shot.trimIn,
-        framing: '',
-        cameraMovement: '',
-        sceneDescription: shot.node.title,
+        framing: shot.node.framing?.trim() || '',
+        cameraMovement: shot.node.cameraMovement?.trim() || '',
+        sceneDescription: shot.node.prompt.trim() || shot.node.title,
         videoBlob: await loadBlob(shot.node, controller.signal),
         videoStatus: 'completed' as const,
       });

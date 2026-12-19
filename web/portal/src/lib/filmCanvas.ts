@@ -29,6 +29,10 @@ export const FILM_LIMITS = {
   edges: 200,
   text: 8000,
   title: 120,
+  /** 景别 / 运镜短字段。 */
+  craft: 200,
+  /** 剧作分析。 */
+  drama: 2000,
   /** 一次拆分镜最多这么多段。再多就只取前面，并告诉用户。 */
   boardShots: 12,
   imageRefs: 4,
@@ -68,6 +72,12 @@ export interface FilmNode {
   height: number;
   prompt: string;
   content: string;
+  /** 景别和机位，例如：特写、中景、俯拍。分镜可选。 */
+  framing?: string;
+  /** 运镜，例如：固定、推进、横移。分镜可选。 */
+  cameraMovement?: string;
+  /** 剧作分析：这一镜在故事里做什么、情绪和前后衔接。分镜可选。 */
+  dramaAnalysis?: string;
   mediaUrl?: string;
   /** 本次打开页面里的文件。保存时上传，不写进记录。 */
   mediaBlob?: Blob;
@@ -94,7 +104,7 @@ export interface FilmRef {
 
 export type FilmPlan =
   | { ok: true; kind: 'image'; prompt: string; references: FilmNode[]; ratio: string; imageSize: string; notice?: string }
-  | { ok: true; kind: 'video'; prompt: string; seconds: number; ratio: '16:9' | '9:16'; resolution: string; frame?: FilmNode }
+  | { ok: true; kind: 'video'; prompt: string; seconds: number; ratio: '16:9' | '9:16'; resolution: string; frame?: FilmNode; notice?: string }
   | { ok: true; kind: 'text'; prompt: string; notice?: string }
   | { ok: false; reason: string };
 
@@ -135,7 +145,7 @@ export interface FilmCanvasProject {
 /** 卡片实际宽高。视频卡片含提示词、时长和生成按钮，空卡就有差不多 500 高，不能按 280 去排。 */
 const NODE_SIZE: Record<FilmNodeKind, { width: number; height: number }> = {
   image: { width: 320, height: 360 },
-  video: { width: 320, height: 500 },
+  video: { width: 320, height: 720 },
   text: { width: 320, height: 280 },
   film: { width: 320, height: 640 },
 };
@@ -206,17 +216,55 @@ export function filmRefs(nodes: FilmNode[], edges: FilmEdge[], nodeId: string): 
   return refs;
 }
 
+/** 分镜上的景别、运镜、剧作分析。空字段不写进提示词。 */
+export function filmCraftLines(node: FilmNode): string[] {
+  const lines: string[] = [];
+  const framing = node.framing?.trim();
+  const camera = node.cameraMovement?.trim();
+  const drama = node.dramaAnalysis?.trim();
+  if (framing) lines.push(t('景别和机位：{value}', { value: framing }));
+  if (camera) lines.push(t('运镜：{value}', { value: camera }));
+  if (drama) lines.push(t('剧作分析：{value}', { value: drama }));
+  return lines;
+}
+
+/**
+ * 参考视频接口收不了文件。把连入视频节点上的文字说明收成动作/运镜备注。
+ * 不会去读视频画面；没有说明时只用标题占位，提醒用户补文字。
+ */
+export function filmReferenceMotionNotes(refs: FilmRef[]): string[] {
+  return refs
+    .filter(ref => ref.node.kind === 'video')
+    .map(ref => {
+      const parts = [
+        ref.node.prompt.trim(),
+        ref.node.content.trim(),
+        ...filmCraftLines(ref.node),
+      ].filter(Boolean);
+      const body = parts.length
+        ? parts.join('\n')
+        : (ref.node.title.trim() || t('仅有参考视频，没有文字说明'));
+      return `${ref.token}
+${t('动作与运镜参考（无法直接传视频文件）')}：
+${body}`;
+    });
+}
+
 export function composeFilmPrompt(node: FilmNode, refs: FilmRef[]): string {
   const own = node.prompt.trim();
+  const craft = node.kind === 'video' ? filmCraftLines(node) : [];
   const notes = refs
     .filter(ref => ref.node.kind === 'text' && ref.node.content.trim() && !own.includes(ref.node.content.trim()))
-    .map(ref => `${ref.token}\n${ref.node.content.trim()}`);
-  return [own, ...notes].filter(Boolean).join('\n\n');
+    .map(ref => `${ref.token}
+${ref.node.content.trim()}`);
+  const motion = node.kind === 'video' ? filmReferenceMotionNotes(refs) : [];
+  return [...craft, own, ...notes, ...motion].filter(Boolean).join('\n\n');
 }
 
 function imageRefs(refs: FilmRef[]): FilmNode[] {
   return refs.filter(ref => ref.node.kind === 'image').map(ref => ref.node);
 }
+
 
 function roundTenth(value: number): number {
   return Math.round(value * 10) / 10;
@@ -323,9 +371,7 @@ export function planFilmGeneration(node: FilmNode, nodes: FilmNode[], edges: Fil
       notice: refs.some(ref => ref.node.kind === 'video') ? t('图片生成不会使用连入的视频。') : undefined,
     };
   }
-  if (refs.some(ref => ref.node.kind === 'video')) {
-    return { ok: false, reason: t('参考视频不能传给视频接口。把动作写进文本节点，文本会拼进提示词。') };
-  }
+  // 参考视频不能作为 inputReference 上传；composeFilmPrompt 已把它的文字说明写进提示词。
   const limits = videoMode === 'task' ? FILM_LIMITS.taskSeconds : FILM_LIMITS.chatSeconds;
   if (videoMode !== 'task' && pictures.length > 0) {
     return { ok: false, reason: t('对话视频不能带参考图，最长 {seconds} 秒。', { seconds: limits.max }) };
@@ -347,7 +393,19 @@ export function planFilmGeneration(node: FilmNode, nodes: FilmNode[], edges: Fil
   if (!FILM_VIDEO_RESOLUTIONS.includes(resolution as typeof FILM_VIDEO_RESOLUTIONS[number])) {
     return { ok: false, reason: t('不支持这个视频清晰度。') };
   }
-  return { ok: true, kind: 'video', prompt, seconds, ratio, resolution, frame: pictures[0] };
+  const hasVideoRef = refs.some(ref => ref.node.kind === 'video');
+  return {
+    ok: true,
+    kind: 'video',
+    prompt,
+    seconds,
+    ratio,
+    resolution,
+    frame: pictures[0],
+    notice: hasVideoRef
+      ? t('参考视频不能直接传给视频接口，已把动作和运镜说明写进提示词。')
+      : undefined,
+  };
 }
 
 /** 连进成片的分镜把整条片子和前面几段带上，后面一段才知道前面演了什么。 */
@@ -468,6 +526,10 @@ function tooLong(value: unknown): boolean {
   return typeof value === 'string' && [...value].length > FILM_LIMITS.text;
 }
 
+function craftTooLong(value: unknown, max: number): boolean {
+  return typeof value === 'string' && [...value].length > max;
+}
+
 /** 读 da-ai-canvas，也读本画布导出的同一份结构。重复 id 只留第一份。 */
 export function importFilmGraph(raw: unknown): FilmGraph {
   if (!raw || typeof raw !== 'object') throw new Error(t('画布 JSON 无效。'));
@@ -487,11 +549,19 @@ export function importFilmGraph(raw: unknown): FilmGraph {
     if (tooLong(source.prompt) || tooLong(meta.prompt) || tooLong(source.content) || tooLong(meta.content)) {
       throw new Error(t('节点正文超过 {count} 字。', { count: FILM_LIMITS.text }));
     }
+    if (craftTooLong(source.framing ?? meta.framing, FILM_LIMITS.craft)
+      || craftTooLong(source.cameraMovement ?? meta.cameraMovement, FILM_LIMITS.craft)
+      || craftTooLong(source.dramaAnalysis ?? meta.dramaAnalysis, FILM_LIMITS.drama)) {
+      throw new Error(t('分镜镜头卡字段过长。'));
+    }
     if (validImportedId(source.id) && seen.has(source.id)) continue;
     const id = validImportedId(source.id) ? source.id : newFilmId('node');
     seen.add(id);
     const size = sizeOf(kind, source.width, source.height);
     const mediaUrl = keptFilmMedia(source.mediaUrl ?? meta.mediaUrl);
+    const framing = asText(source.framing ?? meta.framing, FILM_LIMITS.craft);
+    const cameraMovement = asText(source.cameraMovement ?? meta.cameraMovement, FILM_LIMITS.craft);
+    const dramaAnalysis = asText(source.dramaAnalysis ?? meta.dramaAnalysis, FILM_LIMITS.drama);
     nodes.push({
       id,
       kind,
@@ -502,6 +572,9 @@ export function importFilmGraph(raw: unknown): FilmGraph {
       height: size.height,
       prompt: asText(source.prompt ?? meta.prompt, FILM_LIMITS.text),
       content: asText(source.content ?? meta.content, FILM_LIMITS.text),
+      ...(framing ? { framing } : {}),
+      ...(cameraMovement ? { cameraMovement } : {}),
+      ...(dramaAnalysis ? { dramaAnalysis } : {}),
       ...(mediaUrl ? { mediaUrl } : {}),
       params: readParams(source.params ?? settings.params, kind),
     });
@@ -586,6 +659,9 @@ export function exportFilmGraph(graph: FilmGraph): { __canvas: 'da-ai-canvas'; v
       meta: {
         prompt: node.prompt,
         content: node.content,
+        ...(node.framing ? { framing: node.framing } : {}),
+        ...(node.cameraMovement ? { cameraMovement: node.cameraMovement } : {}),
+        ...(node.dramaAnalysis ? { dramaAnalysis: node.dramaAnalysis } : {}),
         ...(node.mediaUrl ? { mediaUrl: node.mediaUrl } : {}),
         settings: { params: node.params },
       },
@@ -708,6 +784,9 @@ export function snapshotFilmGraph(flowNodes: Node<FilmNode>[], flowEdges: Edge[]
         height: data.height || NODE_SIZE[data.kind].height,
         prompt: asText(data.prompt, FILM_LIMITS.text),
         content: asText(data.content, FILM_LIMITS.text),
+        ...(data.framing?.trim() ? { framing: asText(data.framing, FILM_LIMITS.craft) } : {}),
+        ...(data.cameraMovement?.trim() ? { cameraMovement: asText(data.cameraMovement, FILM_LIMITS.craft) } : {}),
+        ...(data.dramaAnalysis?.trim() ? { dramaAnalysis: asText(data.dramaAnalysis, FILM_LIMITS.drama) } : {}),
         ...(mediaUrl ? { mediaUrl } : {}),
         ...(data.status && data.status !== 'idle' ? { status: data.status } : {}),
         ...(data.error ? { error: asText(data.error, 500) } : {}),

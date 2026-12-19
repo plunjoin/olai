@@ -145,6 +145,41 @@
       />
     </label>
 
+    <template v-if="data.kind === 'video'">
+      <label class="video-node-field nodrag nopan nowheel">
+        <span>{{ t('景别和机位') }}</span>
+        <input
+          v-model="data.framing"
+          maxlength="200"
+          :placeholder="t('例如：中景、特写、俯拍')"
+          @focus="emit('editing', true)"
+          @blur="emit('editing', false)"
+        />
+      </label>
+      <label class="video-node-field nodrag nopan nowheel">
+        <span>{{ t('运镜') }}</span>
+        <input
+          v-model="data.cameraMovement"
+          maxlength="200"
+          :placeholder="t('例如：固定、推进、横移、跟随')"
+          @focus="emit('editing', true)"
+          @blur="emit('editing', false)"
+        />
+      </label>
+      <label class="video-node-field nodrag nopan nowheel">
+        <span>{{ t('剧作分析') }}</span>
+        <textarea
+          v-model="data.dramaAnalysis"
+          rows="3"
+          maxlength="2000"
+          :placeholder="t('这一镜在故事里做什么、情绪，以及和前后分镜怎么衔接')"
+          @focus="emit('editing', true)"
+          @blur="emit('editing', false)"
+        />
+      </label>
+      <p v-if="videoRefNotice" class="video-node-notice" role="status">{{ videoRefNotice }}</p>
+    </template>
+
     <template v-if="data.kind === 'image'">
       <div class="canvas-parameter nodrag nopan">
         <span>{{ t('图片比例') }}</span>
@@ -383,8 +418,11 @@ const pendingCount = computed(() => props.data.kind === 'film' ? filmShotsToGene
 const assemblyReady = computed(() => props.data.kind === 'film' && planFilmAssembly(props.data, props.graphNodes, props.graphEdges).ok);
 const totalSeconds = computed(() => shots.value.reduce((sum, shot) => sum + shot.duration, 0));
 function shotSummary(shot: FilmAssemblyShot) {
+  const craft = [shot.node.framing?.trim(), shot.node.cameraMovement?.trim()].filter(Boolean).join(' · ');
   const prompt = shot.node.prompt.trim();
+  if (craft && prompt) return craft + ' — ' + prompt;
   if (prompt) return prompt;
+  if (craft) return craft;
   const label = t('分镜 {index}', { index: shot.index });
   return shot.node.title !== label ? shot.node.title : '';
 }
@@ -410,8 +448,14 @@ const videoResolutionOptions = FILM_VIDEO_RESOLUTIONS.map(value => ({ value, lab
 
 const promptPlaceholder = computed(() => {
   if (props.data.kind === 'image') return t('描述想生成的画面，连入图片可作参考…');
-  if (props.data.kind === 'video') return fedFilm.value ? t('这一段画面里发生什么') : t('描述视频画面与动作，可连入首帧图片或文本…');
+  if (props.data.kind === 'video') return fedFilm.value ? t('这一段画面里发生什么') : t('描述视频画面与动作，可连入首帧图片、参考视频或文本…');
   return t('输入想法或要求，让 AI 生成文本正文…');
+});
+
+const videoRefNotice = computed(() => {
+  if (props.data.kind !== 'video') return '';
+  if (!props.incoming.some(ref => ref.node.kind === 'video')) return '';
+  return t('参考视频不能直接传给视频接口，生成时会把动作和运镜说明写进提示词。');
 });
 
 const runLabel = computed(() => {
