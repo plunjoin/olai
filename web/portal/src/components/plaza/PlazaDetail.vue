@@ -7,31 +7,50 @@
     :aria-label="t('{kind}作品详情：{title}', { kind: kindLabel, title })"
   >
     <section class="plaza-detail-stage-wrap" :aria-label="t('作品展示')">
-      <div ref="stageRef" class="plaza-detail-stage" :class="`is-${asset.kind}`">
+      <div ref="stageRef" class="plaza-detail-stage" :class="[`is-${asset.kind}`, { 'has-album': albumFrames.length > 1 }]">
         <template v-if="asset.kind === 'image'">
-          <img
-            v-if="thumbSrc"
-            class="plaza-detail-image is-thumb"
-            :class="{ 'is-hidden': imageLoaded || imageFailed }"
-            :src="thumbSrc"
-            alt=""
-            aria-hidden="true"
-            draggable="false"
-          />
-          <img
-            v-if="fullSrc && !imageFailed"
-            ref="stageImageRef"
-            class="plaza-detail-image is-full"
-            :class="{ 'is-loaded': imageLoaded }"
-            :src="fullSrc"
-            :alt="title"
-            draggable="false"
-            @load="imageLoaded = true"
-            @error="imageFailed = true"
-          />
-          <div v-if="!fullSrc || imageFailed" class="plaza-detail-missing">
-            <ImageIcon :size="30" />
-            <strong>{{ t('图片暂不可用') }}</strong>
+          <div class="plaza-detail-frame">
+            <img
+              v-if="thumbSrc"
+              :key="`thumb-${frameIndex}`"
+              class="plaza-detail-image is-thumb"
+              :class="{ 'is-hidden': imageLoaded || imageFailed }"
+              :src="thumbSrc"
+              alt=""
+              aria-hidden="true"
+              draggable="false"
+            />
+            <img
+              v-if="fullSrc && !imageFailed"
+              :key="`full-${frameIndex}`"
+              ref="stageImageRef"
+              class="plaza-detail-image is-full"
+              :class="{ 'is-loaded': imageLoaded }"
+              :src="fullSrc"
+              :alt="imageAlt"
+              draggable="false"
+              @load="imageLoaded = true"
+              @error="imageFailed = true"
+            />
+            <div v-if="!fullSrc || imageFailed" class="plaza-detail-missing">
+              <ImageIcon :size="30" />
+              <strong>{{ t('图片暂不可用') }}</strong>
+            </div>
+          </div>
+          <div v-if="albumFrames.length > 1" class="plaza-detail-album" role="tablist" :aria-label="t('图集')">
+            <button
+              v-for="(frame, index) in albumFrames"
+              :key="index"
+              type="button"
+              role="tab"
+              class="plaza-detail-album-frame"
+              :class="{ 'is-selected': index === frameIndex }"
+              :aria-selected="index === frameIndex"
+              :aria-label="t('第 {index} 张，共 {n} 张', { index: index + 1, n: albumFrames.length })"
+              @click="selectFrame(index)"
+            >
+              <img :src="frame.thumb || frame.full" alt="" />
+            </button>
           </div>
         </template>
 
@@ -396,6 +415,7 @@ const scrollRef = ref<HTMLElement | null>(null);
 const commentsRef = ref<HTMLElement | null>(null);
 const imageLoaded = ref(false);
 const imageFailed = ref(false);
+const frameIndex = ref(0);
 const promptExpanded = ref(false);
 const copyState = ref<'idle' | 'copied' | 'failed'>('idle');
 let copyTimer: number | undefined;
@@ -433,15 +453,39 @@ const userName = computed(() => {
   if (!user) return '';
   return (user.name || '').trim() || user.email.split('@')[0] || t('Olai 用户');
 });
+const albumFrames = computed(() => {
+  if (props.asset.kind !== 'image') return [] as { thumb: string; full: string }[];
+  const extras = (props.asset.images ?? []).filter(image => image.url || image.thumbnail);
+  if (!extras.length) return [];
+  return [
+    { thumb: props.asset.thumbnail || props.asset.url || '', full: props.asset.url || props.asset.thumbnail || '' },
+    ...extras.map(image => ({
+      thumb: image.thumbnail || image.url || '',
+      full: image.url || image.thumbnail || '',
+    })),
+  ];
+});
+const shownFrame = computed(() => {
+  const frames = albumFrames.value;
+  if (frames.length < 2) return undefined;
+  return frames[Math.min(frameIndex.value, frames.length - 1)];
+});
+const imageAlt = computed(() => {
+  const frames = albumFrames.value;
+  if (frames.length < 2) return title.value;
+  return t('第 {index} 张，共 {n} 张', { index: Math.min(frameIndex.value, frames.length - 1) + 1, n: frames.length });
+});
 const thumbSrc = computed(() => {
   const asset = props.asset;
   if (asset.kind === 'music') return asset.coverThumbnail || asset.coverUrl || '';
+  if (shownFrame.value) return shownFrame.value.thumb;
   return asset.thumbnail || '';
 });
 const fullSrc = computed(() => {
   const asset = props.asset;
   if (asset.kind === 'music') return asset.coverUrl || '';
   if (asset.kind === 'video') return asset.coverUrl || asset.coverThumbnail || '';
+  if (shownFrame.value) return shownFrame.value.full;
   return asset.url || asset.thumbnail || '';
 });
 const ratio = computed(() => {
@@ -741,10 +785,19 @@ function moreAction(action: 'download' | 'share' | 'report' | 'edit') {
   else emit('report', props.asset);
 }
 
+function selectFrame(index: number) {
+  if (index === frameIndex.value || index < 0 || index >= albumFrames.value.length) return;
+  frameIndex.value = index;
+  imageLoaded.value = false;
+  imageFailed.value = false;
+}
 function motionTarget(): DOMRect | null {
   const stage = stageRef.value;
   if (!stage) return null;
-  if (props.asset.kind === 'image') return containedMediaRect(stage, ratio.value);
+  if (props.asset.kind === 'image') {
+    const frame = stage.querySelector<HTMLElement>('.plaza-detail-frame');
+    return containedMediaRect(frame ?? stage, ratio.value);
+  }
   if (props.asset.kind === 'video') {
     return stage.querySelector('video')?.getBoundingClientRect() ?? stage.getBoundingClientRect();
   }
@@ -772,6 +825,7 @@ function onKeydown(event: KeyboardEvent) {
 function onDocumentClick() { closeMore(); }
 
 watch(() => props.asset.id, async () => {
+  frameIndex.value = 0;
   imageLoaded.value = false;
   imageFailed.value = false;
   promptExpanded.value = false;

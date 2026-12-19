@@ -23,7 +23,7 @@
         <strong>{{ loadError ? t('媒体链接暂时不可用') : t('暂无可预览内容') }}</strong>
         <span>{{ readOnly ? t('原文件暂不可用，作品信息仍保留。') : t('可重试生成，或尝试下载作品') }}</span>
       </div>
-      <img v-else-if="asset.kind === 'image'" :src="url" :alt="asset.prompt" loading="lazy" @error="loadError = true" @load="onImageLoad" />
+      <img v-else-if="asset.kind === 'image'" :src="url" :alt="imageAlt" loading="lazy" @error="loadError = true" @load="onImageLoad" />
       <div v-else-if="asset.kind === 'video'" class="card-video-container" @click="openPlayer" @mouseenter="beginVideoPreview" @mouseleave="endVideoPreview">
         <img v-if="asset.coverUrl" class="card-video-cover" :src="asset.coverUrl" alt="" />
         <div v-else class="card-video-poster" aria-hidden="true"><span class="card-video-poster-glow" /><Video :size="42" /><span>{{ t('视频作品') }}</span></div>
@@ -53,9 +53,11 @@
         </div>
         <span v-if="asset.coverStatus === 'pending'" class="card-cover-pending"><LoaderCircle :size="12" class="spin" />{{ t('封面绘制中') }}</span>
       </div>
+      <button v-if="isAlbum && asset.status === 'completed'" type="button" class="album-nav is-prev" :aria-label="t('上一张')" @click.stop="stepFrame(-1)"><ChevronLeft :size="16" /></button>
+      <button v-if="isAlbum && asset.status === 'completed'" type="button" class="album-nav is-next" :aria-label="t('下一张')" @click.stop="stepFrame(1)"><ChevronRight :size="16" /></button>
       <span class="media-badge">
         <ImageIcon v-if="asset.kind === 'image'" :size="12" /><Video v-else-if="asset.kind === 'video'" :size="12" /><Music2 v-else :size="12" />
-        {{ kindLabel }}<template v-if="asset.version && asset.version > 1"> · v{{ asset.version }}</template>
+        {{ isAlbum ? t('图集 · {n}', { n: albumFrames.length }) : kindLabel }}<template v-if="asset.version && asset.version > 1"> · v{{ asset.version }}</template>
       </span>
     </div>
 
@@ -128,7 +130,7 @@
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
-import { CircleAlert, Disc3, Download, FileText, Globe, Image as ImageIcon, LoaderCircle, Lock, Music2, Pause, Pencil, PenLine, Play, RefreshCw, Tag, Trash2, Video, WandSparkles } from 'lucide-vue-next';
+import { ChevronLeft, ChevronRight, CircleAlert, Disc3, Download, FileText, Globe, Image as ImageIcon, LoaderCircle, Lock, Music2, Pause, Pencil, PenLine, Play, RefreshCw, Tag, Trash2, Video, WandSparkles } from 'lucide-vue-next';
 import { ImageStudio } from 'familiar-vue/image';
 import { PillGroup } from 'familiar-vue/layout';
 import ThinkingOrb from './ThinkingOrb.vue';
@@ -176,7 +178,46 @@ const workTitle = computed(() => {
 });
 const songTitle = computed(() => workTitle.value || props.asset.song?.title || props.asset.prompt.slice(0, 40) || t('未命名歌曲'));
 const kindLabel = computed(() => props.asset.kind === 'image' ? t('图像') : props.asset.kind === 'video' ? t('视频') : t('音乐'));
-const resolution = computed(() => loadedResolution.value || (props.asset.imageWidth && props.asset.imageHeight ? { width: props.asset.imageWidth, height: props.asset.imageHeight } : undefined));
+interface CardFrame {
+  blob?: Blob;
+  url?: string;
+  thumbnail?: string;
+  imageWidth?: number;
+  imageHeight?: number;
+}
+const frameIndex = ref(0);
+const albumFrames = computed((): CardFrame[] => {
+  if (props.asset.kind !== 'image') return [];
+  const extras = (props.asset.images ?? []).filter(image => image.blob || image.url || image.thumbnail);
+  if (!extras.length) return [];
+  return [
+    {
+      blob: props.asset.blob, url: props.asset.url, thumbnail: props.asset.thumbnail,
+      imageWidth: props.asset.imageWidth, imageHeight: props.asset.imageHeight,
+    },
+    ...extras.map(image => ({
+      blob: image.blob, url: image.url, thumbnail: image.thumbnail,
+      imageWidth: image.imageWidth, imageHeight: image.imageHeight,
+    })),
+  ];
+});
+const isAlbum = computed(() => albumFrames.value.length > 1);
+function visibleFrame(): CardFrame | undefined {
+  if (!isAlbum.value) return undefined;
+  return albumFrames.value[Math.min(frameIndex.value, albumFrames.value.length - 1)];
+}
+const imageAlt = computed(() => (
+  isAlbum.value
+    ? t('第 {index} 张，共 {n} 张', { index: frameIndex.value + 1, n: albumFrames.value.length })
+    : props.asset.prompt
+));
+const resolution = computed(() => {
+  if (loadedResolution.value) return loadedResolution.value;
+  const frame = visibleFrame();
+  const width = frame ? frame.imageWidth : props.asset.imageWidth;
+  const height = frame ? frame.imageHeight : props.asset.imageHeight;
+  return width && height ? { width, height } : undefined;
+});
 const resolutionWarning = computed(() => imageResolutionWarning(resolution.value, props.asset.options.image_size));
 const resolutionLabel = computed(() => (resolution.value ? t('实际尺寸：{width} × {height} 像素', { width: resolution.value.width, height: resolution.value.height }) : t('实际尺寸：暂未读取')) + (props.asset.options.image_size ? t(' · 目标 {size}', { size: props.asset.options.image_size }) : ''));
 const playing = computed(() => activeMedia.value?.id === props.asset.id && isPlaying.value);
@@ -187,14 +228,31 @@ function refreshURL() {
   loadError.value = false;
   loadedResolution.value = undefined;
   coverError.value = false;
-  if (props.asset.blob) {
-    objectURL = URL.createObjectURL(props.asset.blob);
+  const frame = visibleFrame();
+  const blob = frame ? frame.blob : props.asset.blob;
+  const remote = frame ? (frame.url || frame.thumbnail || '') : (props.asset.url || '');
+  if (blob) {
+    objectURL = URL.createObjectURL(blob);
     url.value = objectURL;
-  } else {
-    url.value = props.asset.url || '';
-  }
+  } else url.value = remote;
 }
-watch(() => [props.asset.blob, props.asset.url], refreshURL, { immediate: true });
+function stepFrame(delta: number) {
+  const count = albumFrames.value.length;
+  if (count < 2) return;
+  frameIndex.value = (frameIndex.value + delta + count) % count;
+}
+watch(() => props.asset.id, () => { frameIndex.value = 0; });
+watch(albumFrames, frames => {
+  if (frameIndex.value >= frames.length) frameIndex.value = 0;
+});
+watch(
+  () => {
+    const frame = visibleFrame();
+    return [props.asset.blob, props.asset.url, props.asset.id, frameIndex.value, frame?.blob, frame?.url, frame?.thumbnail];
+  },
+  refreshURL,
+  { immediate: true },
+);
 onBeforeUnmount(() => {
   clearTimeout(previewTimer);
   if (previewing.value) stopVideoPreview();

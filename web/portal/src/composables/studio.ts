@@ -1,4 +1,5 @@
 import { request, safeMediaURL } from '../lib/api';
+import { downloadImageAlbum } from '../lib/imageDownload';
 import type { Asset, Conversation, Settings } from '../lib/types';
 import { loadMemoryState } from '../lib/memory';
 import { loadStatus } from '../lib/status';
@@ -146,6 +147,11 @@ export async function deleteAsset(id: string) {
 }
 
 export async function downloadAsset(asset: Asset) {
+  if (asset.kind === 'image') {
+    const failed = await downloadImageAlbum(asset);
+    if (failed > 0) notify(t('已打开原始媒体链接，可在新页面保存。'));
+    return;
+  }
   const extension = asset.blob?.type.includes('jpeg') ? 'jpg' : asset.blob?.type.includes('webp') ? 'webp' : asset.blob?.type.includes('wav') ? 'wav' : asset.kind === 'image' ? 'png' : asset.kind === 'video' ? 'mp4' : 'mp3';
   const fileName = `olai-${asset.kind}-${asset.id.slice(0, 8)}.${extension}`;
   if (asset.blob) downloadBlob(asset.blob, fileName);

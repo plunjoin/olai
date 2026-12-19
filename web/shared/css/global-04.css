@@ -16,6 +16,26 @@
   color: var(--text-primary);
 }
 
+.album-nav {
+  position: absolute;
+  top: 50%;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.92);
+  color: #1c2433;
+  box-shadow: 0 2px 8px rgba(20, 24, 40, 0.16);
+  transform: translateY(-50%);
+}
+.album-nav.is-prev { left: 0.6rem; }
+.album-nav.is-next { right: 0.6rem; }
+.album-nav:hover { background: #fff; }
+.album-nav:focus-visible { outline: 2px solid #1c2433; outline-offset: 2px; }
+
 .asset-info {
   padding: 1rem 1.15rem;
   display: flex;

@@ -104,6 +104,7 @@ import {
 import { readGalleryFavorites, writeGalleryFavorites } from '../lib/galleryFavorites';
 import { createFavoriteFolder, getFavoriteFolders, placeFavorite, type FavoriteFolder } from '../lib/people';
 import { safeMediaURL } from '../lib/api';
+import { downloadImageAlbum } from '../lib/imageDownload';
 import { t } from '../lib/i18n';
 import { flyPlazaMedia, type PlazaMotionSource } from '../lib/plazaMotion';
 import { profileDisplayName } from '../lib/profile';
@@ -555,6 +556,16 @@ async function closeDetail(animate = true) {
 }
 
 async function downloadAsset(asset: Asset) {
+  if (asset.kind === 'image') {
+    const failed = await downloadImageAlbum(asset);
+    if (failed < 0) {
+      notify(t('作品暂不可下载。'));
+      return;
+    }
+    if (failed > 0) notify(t('已打开原始媒体链接，可在新页面保存。'));
+    void recordGalleryDownload(asset.id).then(metrics => { if (metrics) applyMetrics(asset, metrics); });
+    return;
+  }
   const url = asset.url || asset.coverUrl;
   if (!url) {
     notify(t('作品暂不可下载。'));

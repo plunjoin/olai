@@ -100,6 +100,8 @@ export default {
   '单张重试': 'Retry this image',
   '重试入库': 'Retry saving',
   '已存入我的库': 'In my library',
+  '这组图已有 {n} 张，这张没有再写入。': 'This set already has {n} images, so this one was not added.',
+  '这组图已有 {n} 张，多出的图片没有再写入。': 'This set already has {n} images. The extra ones were not added.',
   '生成图片后，在这里选择导出内容。': 'Choose images to export here after generation.',
   '导出': 'Export',
   '缩小画布': 'Zoom out',
