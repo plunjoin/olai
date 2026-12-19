@@ -14,27 +14,31 @@
         <ol v-else>
           <li v-for="(row, index) in rows" :key="row.id">
             <div class="export-thumbnail" :aria-busy="row.state === 'loading'">
-              <img v-if="row.url" :key="row.url" :src="row.url" :alt="row.title" @error="imageFailed(row, $event)" />
-              <ImageOff v-else-if="row.state === 'failed'" :size="22" aria-hidden="true" />
+              <!-- The thumbnail and its fallback stay mounted together. Vue records
+                   every component under the open Teleport block and later patches
+                   that list by position, so a branch that appears only after loading
+                   gets paired with a vnode that was never mounted. -->
+              <img v-show="row.url" :key="row.url" :src="row.url || undefined" :alt="row.title" @error="imageFailed(row, $event)" />
+              <ImageOff v-show="!row.url && row.state === 'failed'" :size="22" aria-hidden="true" />
             </div>
             <div>
               <h4>{{ index + 1 }}. {{ row.title }}</h4>
-              <p v-if="row.state === 'loading'" role="status">{{ t('图片加载中…') }}</p>
-              <div v-else-if="row.state === 'failed'" class="export-actions">
+              <p v-show="row.state === 'loading'" role="status">{{ t('图片加载中…') }}</p>
+              <div v-show="row.state === 'failed'" class="export-actions">
                 <span role="alert">{{ t('图片加载失败') }}</span>
                 <button type="button" @click="load(row)">{{ t('重试') }}</button>
               </div>
-              <div v-else class="export-actions">
+              <div v-show="row.state === 'ready'" class="export-actions">
                 <button type="button" @click="download(row)">
                   <Download :size="15" aria-hidden="true" />{{ t('下载原图') }}
                 </button>
                 <button type="button" aria-live="polite" @blur="row.copied = undefined" @click="copy(row, 'id')">
                   {{ row.copied === 'id' ? t('已复制') : t('复制媒体 ID') }}
                 </button>
-                <button v-if="!row.mediaId.startsWith('local_')" type="button" aria-live="polite" @blur="row.copied = undefined" @click="copy(row, 'link')">
+                <button v-show="!row.mediaId.startsWith('local_')" type="button" aria-live="polite" @blur="row.copied = undefined" @click="copy(row, 'link')">
                   {{ row.copied === 'link' ? t('已复制') : t('复制媒体链接') }}
                 </button>
-                <label v-if="row.manual" role="status">
+                <label v-show="row.manual" role="status">
                   {{ t('复制失败，请手动选择文本复制。') }}
                   <input readonly :value="row.manual" @focus="($event.target as HTMLInputElement).select()" />
                 </label>
@@ -43,7 +47,7 @@
           </li>
         </ol>
       </div>
-      <footer v-if="rows.length">
+      <footer v-show="rows.length">
         <p role="status">{{ status }}</p>
         <button type="button" class="export-print" :disabled="!ready" @click="printImages">
           <Printer :size="16" aria-hidden="true" />{{ t('打印 / 另存为 PDF') }}
@@ -53,12 +57,12 @@
 
     <!-- A modal is in the fixed top layer. Print in normal page flow instead,
          and gate printing on these actual images, not just the blob reads. -->
-    <section v-if="rows.length" class="canvas-print-list" aria-hidden="true">
+    <section v-show="rows.length" class="canvas-print-list" aria-hidden="true">
       <h1>{{ title }}</h1>
-      <p v-if="!ready">{{ status }}</p>
+      <p v-show="!ready">{{ status }}</p>
       <figure v-for="(row, index) in rows" v-show="ready" :key="row.id">
         <figcaption>{{ index + 1 }}. {{ row.title }}</figcaption>
-        <img v-if="row.url" :key="row.url" :src="row.url" :alt="row.title" loading="eager"
+        <img v-show="row.url" :key="row.url" :src="row.url || undefined" :alt="row.title" loading="eager"
           @load="imageLoaded(row, $event)" @error="imageFailed(row, $event)" />
       </figure>
     </section>
@@ -198,7 +202,8 @@ function printImages() {
 .export-content li + li { border-top: 1px solid var(--border-subtle); }
 .export-content li:last-child { padding-bottom: 0; }
 .export-thumbnail { display: grid; grid-template-columns: minmax(0, 1fr); place-items: center; height: 92px; background: var(--bg-subtle); color: var(--text-secondary); border-radius: var(--radius-sm); }
-.export-thumbnail img { display: block; width: 100%; height: 92px; object-fit: contain; }
+.export-thumbnail img { display: block; width: 100%; height: 92px; object-fit: contain; grid-area: 1 / 1; }
+.export-thumbnail svg { grid-area: 1 / 1; }
 .export-actions { flex-wrap: wrap; font-size: 13px; }
 .export-actions label { width: 100%; }
 .export-actions input { width: 100%; padding: 8px; font-size: 16px; border-radius: var(--radius-sm); background: var(--bg-subtle); }
