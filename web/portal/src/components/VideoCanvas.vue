@@ -16,6 +16,12 @@
         @generate-music="generateWorkshopMusic"
         @upload-music="uploadWorkshopMusic"
         @upload-element-ref="uploadElementRef"
+        @generate-element-sheet="generateElementSheets"
+        @link-element="linkElementToShots"
+        @unlink-element="unlinkElementFromShots"
+        :sheet-running-ids="sheetRunningIds"
+        :sheet-errors="sheetErrors"
+        :selected-shots="selectedShotCount"
         @generate-script="generateWorkshopScript"
         @generate-shots="generateWorkshopShotList()"
         @generate-keyframes="generateWorkshopKeyframes"
@@ -52,7 +58,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onMounted, onBeforeUnmount, ref } from 'vue';
+import { computed, nextTick, onMounted, onBeforeUnmount, ref, watch } from 'vue';
 import { ConnectionMode, VueFlow, type Connection } from '@vue-flow/core';
 import { ControlButton, Controls } from '@vue-flow/controls';
 import { MiniMap } from '@vue-flow/minimap';
@@ -68,7 +74,7 @@ import { uploadMedia, registerStoredBlob } from '../lib/mediaStorage';
 import { assembleWorkflowVideo, exportWorkflowSRT } from '../lib/workflowAssemble';
 import {
   captureVideoLastFrame, composeReferenceSheet, parseWorkshopScript, parseWorkshopShotList, workshopElementsForApi,
-  workshopOf, workshopShotPayload, workshopStyleForApi, type FilmWorkshop,
+  elementSheetPrompt, workshopOf, workshopShotPayload, workshopStyleForApi, type FilmWorkshop,
 } from '../lib/filmWorkshop';
 import { account, modelCatalog, status } from '../composables/studio';
 import { modelPriceLabel } from '../lib/modelPrices';
@@ -604,6 +610,102 @@ function cancelNode() {
   }
 }
 async function downloadNode(id: string) { const node = nodes.value.find(n => n.id === id)?.data as FilmNode | undefined; if (!node) return; const blob = node.mediaBlob || (node.mediaUrl ? await fetch(node.mediaUrl).then(r => r.blob()) : null); if (blob) downloadBlob(blob, `${node.title || 'media'}.${blob.type.includes('video') ? 'mp4' : 'png'}`); }
+
+const sheetRunningIds = ref<string[]>([]);
+const sheetErrors = ref<Record<string, string>>({});
+const selectedShotCount = computed(() => nodes.value.filter(item => item.selected && (item.data as FilmNode).kind === 'video').length);
+
+/** 旧项目风格圣经里的角色外观 / 服装文字落到角色库、服装库条目上，并保存。 */
+function persistAbsorbedStyleBible() {
+  if (!loaded.value || activeLegacy.value) return;
+  const style = active.value.workshop?.styleBible;
+  if (!style?.appearance?.trim() && !style?.wardrobe?.trim()) return;
+  patchWorkshop(workshopOf(active.value));
+}
+watch(
+  [loaded, () => active.value.id, () => active.value.workshop?.styleBible?.appearance, () => active.value.workshop?.styleBible?.wardrobe],
+  () => persistAbsorbedStyleBible(),
+  { immediate: true },
+);
+
+async function generateElementSheets(elementIds: string[]) {
+  if (busy.value) return;
+  const ids = [...new Set(elementIds)].filter(id => (workshopOf(active.value).elements || []).some(el => el.id === id));
+  if (!ids.length) return;
+  const controller = new AbortController();
+  running.value = controller;
+  beginRun();
+  try {
+    for (const id of ids) {
+      if (controller.signal.aborted) break;
+      const workshop = workshopOf(active.value);
+      const el = (workshop.elements || []).find(item => item.id === id);
+      if (!el) continue;
+      sheetRunningIds.value = [...sheetRunningIds.value, id];
+      sheetErrors.value = { ...sheetErrors.value, [id]: '' };
+      scriptNotice.value = t('正在生成「{name}」的设定图…', { name: el.name });
+      try {
+        let reference: Blob | undefined;
+        if (el.referenceBlob) reference = el.referenceBlob;
+        else if (el.referenceUrl) {
+          try { reference = await fetch(el.referenceUrl, { signal: controller.signal }).then(r => r.blob()); } catch { reference = undefined; }
+        }
+        const response = await generateImage({
+          prompt: elementSheetPrompt(el, workshop, !!reference),
+          imageSize: '1K',
+          aspectRatio: el.kind === 'scene' ? '16:9' : '3:4',
+          referenceImages: reference ? [reference] : undefined,
+          signal: controller.signal,
+        });
+        const outputs = mediaOutputs(await response.json(), 'image');
+        if (!outputs.length) throw new Error(t('未生成设定图'));
+        const blob = await mediaOutputBlob(outputs[0], controller.signal);
+        const referenceUrl = await uploadMedia(blob, `${active.value.id}-${id}-sheet`, account.value.user?.id || null);
+        registerStoredBlob(blob, referenceUrl);
+        const latest = workshopOf(active.value);
+        patchWorkshop({
+          ...latest,
+          elements: (latest.elements || []).map(item => item.id === id ? { ...item, referenceUrl, referenceBlob: blob } : item),
+        });
+        scriptNotice.value = t('「{name}」的设定图已生成。', { name: el.name });
+      } catch (error) {
+        if (controller.signal.aborted) throw error;
+        const message = publicServiceError(error instanceof Error ? error.message : t('生成失败'));
+        sheetErrors.value = { ...sheetErrors.value, [id]: message };
+        notify(message);
+      } finally {
+        sheetRunningIds.value = sheetRunningIds.value.filter(item => item !== id);
+      }
+    }
+  } catch {
+    scriptNotice.value = '';
+  } finally {
+    endRun();
+    if (running.value === controller) running.value = null;
+  }
+}
+
+function linkElementToShots(elementId: string, scope: 'selected' | 'all') {
+  const shots = graphNodes().filter(node => node.kind === 'video');
+  if (!shots.length) { notify(t('画布上还没有分镜，先拆分镜或生成分镜清单。')); return; }
+  const selected = new Set(nodes.value.filter(item => item.selected).map(item => item.id));
+  const targets = scope === 'selected' && shots.some(shot => selected.has(shot.id))
+    ? shots.filter(shot => selected.has(shot.id))
+    : shots;
+  for (const shot of targets) {
+    const current = new Set(shot.elementIds || []);
+    current.add(elementId);
+    shot.elementIds = [...current];
+  }
+  notify(t('已挂到 {n} 个分镜。', { n: targets.length }));
+}
+
+function unlinkElementFromShots(elementId: string) {
+  for (const shot of graphNodes().filter(node => node.kind === 'video')) {
+    if (shot.elementIds?.includes(elementId)) shot.elementIds = shot.elementIds.filter(id => id !== elementId);
+  }
+}
+
 function onWorkshopChange(workshop: FilmWorkshop) {
   patchWorkshop(workshop);
 }
@@ -765,11 +867,15 @@ async function generateWorkshopScript() {
     const content = json.choices?.[0]?.message?.content;
     if (typeof content !== 'string' || !content.trim()) throw new Error(t('未收到编剧输出'));
     const data = parseWorkshopScript(content);
-    patchWorkshop({
-      ...workshopOf(active.value),
-      script: data.script,
-      styleBible: data.styleBible,
-    });
+    // 编剧写出的角色外观、服装落到角色库 / 服装库条目上，不再只放在文本框里。
+    patchWorkshop(workshopOf({
+      ...active.value,
+      workshop: {
+        ...workshopOf(active.value),
+        script: data.script,
+        styleBible: data.styleBible,
+      },
+    }));
     if (data.title) rename(data.title);
     scriptNotice.value = t('已生成脚本和风格圣经。可再按脚本生成分镜清单。');
   } catch (error) {

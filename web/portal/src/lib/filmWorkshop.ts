@@ -93,7 +93,7 @@ export function createWorkshopElement(kind: WorkshopElementKind, name = ''): Wor
 export function workshopOf(project: FilmCanvasProject | undefined | null): FilmWorkshop {
   if (!project?.workshop) return emptyWorkshop();
   const style = project.workshop.styleBible;
-  return {
+  const result: FilmWorkshop = {
     idea: project.workshop.idea || '',
     script: project.workshop.script || '',
     styleBible: {
@@ -111,6 +111,138 @@ export function workshopOf(project: FilmCanvasProject | undefined | null): FilmW
     musicError: project.workshop.musicError,
     includeSubtitles: project.workshop.includeSubtitles !== false,
   };
+  return absorbStyleBibleIntoLibrary(result);
+}
+
+/**
+ * 旧数据把角色外观 / 服装总述存在风格圣经文本里。现在角色和服装以库条目（卡片 + 设定图）管理，
+ * 这里把风格圣经里的外观、服装文字落到角色 / 服装条目上，文字不丢；之后保存时风格圣经这两项清空。
+ */
+export const STYLE_CHARACTER_ID = 'el-style-appearance';
+export const STYLE_WARDROBE_ID = 'el-style-wardrobe';
+
+function mergeText(existing: string | undefined, incoming: string): string {
+  const base = (existing || '').trim();
+  if (!base) return incoming;
+  if (base.includes(incoming)) return base;
+  return `${base}\n${incoming}`;
+}
+
+export function absorbStyleBibleIntoLibrary(workshop: FilmWorkshop): FilmWorkshop {
+  const style = { ...emptyStyleBible(), ...(workshop.styleBible || {}) };
+  const appearance = (style.appearance || '').trim();
+  const wardrobe = (style.wardrobe || '').trim();
+  if (!appearance && !wardrobe) return workshop;
+  const elements = (workshop.elements || []).map(cloneElement);
+
+  if (appearance) {
+    const chars = elements.filter(el => el.kind === 'character');
+    const covered = chars.some(el => (el.appearance || '').includes(appearance) || (el.description || '').includes(appearance));
+    if (!covered) {
+      if (chars.length === 1 && !(chars[0].appearance || '').trim()) {
+        chars[0].appearance = appearance;
+      } else {
+        const slot = elements.find(el => el.id === STYLE_CHARACTER_ID && el.kind === 'character');
+        if (slot) slot.appearance = mergeText(slot.appearance, appearance);
+        else {
+          const el = createWorkshopElement('character', t('角色设定'));
+          el.id = STYLE_CHARACTER_ID;
+          el.appearance = appearance;
+          elements.push(el);
+        }
+      }
+    }
+    style.appearance = '';
+  }
+
+  if (wardrobe) {
+    const clothes = elements.filter(el => el.kind === 'wardrobe');
+    const covered = clothes.some(el => (el.wardrobe || '').includes(wardrobe) || (el.description || '').includes(wardrobe) || (el.appearance || '').includes(wardrobe))
+      || elements.some(el => el.kind === 'character' && (el.wardrobe || '').includes(wardrobe));
+    if (!covered) {
+      if (clothes.length === 1 && !(clothes[0].wardrobe || '').trim()) {
+        clothes[0].wardrobe = wardrobe;
+      } else {
+        const slot = elements.find(el => el.id === STYLE_WARDROBE_ID && el.kind === 'wardrobe');
+        if (slot) slot.wardrobe = mergeText(slot.wardrobe, wardrobe);
+        else {
+          const el = createWorkshopElement('wardrobe', t('服装设定'));
+          el.id = STYLE_WARDROBE_ID;
+          el.wardrobe = wardrobe;
+          elements.push(el);
+        }
+      }
+    }
+    style.wardrobe = '';
+  }
+
+  return { ...workshop, styleBible: style, elements };
+}
+
+function joinUnique(values: Array<string | undefined>, limit: number): string {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const value of values) {
+    const text = (value || '').trim();
+    if (!text || seen.has(text)) continue;
+    seen.add(text);
+    out.push(text);
+  }
+  return [...out.join('；')].slice(0, limit).join('');
+}
+
+/** 角色 / 服装条目上的设定汇总，供仍读取风格圣经外观、服装的接口（关键帧、分镜清单、配乐）使用。 */
+export function libraryAppearanceText(workshop: FilmWorkshop | undefined): string {
+  const absorbed = workshop ? absorbStyleBibleIntoLibrary(workshop) : undefined;
+  return joinUnique([
+    absorbed?.styleBible?.appearance,
+    ...(absorbed?.elements || []).filter(el => el.kind === 'character').map(el => {
+      const look = (el.appearance || '').trim();
+      if (!look) return '';
+      return el.name?.trim() ? `${el.name.trim()}：${look}` : look;
+    }),
+  ], 2000);
+}
+
+export function libraryWardrobeText(workshop: FilmWorkshop | undefined): string {
+  const absorbed = workshop ? absorbStyleBibleIntoLibrary(workshop) : undefined;
+  return joinUnique([
+    absorbed?.styleBible?.wardrobe,
+    ...(absorbed?.elements || []).filter(el => el.kind === 'wardrobe').map(el => {
+      const wear = (el.wardrobe || el.description || '').trim();
+      if (!wear) return '';
+      return el.name?.trim() ? `${el.name.trim()}：${wear}` : wear;
+    }),
+    ...(absorbed?.elements || []).filter(el => el.kind === 'character').map(el => (el.wardrobe || '').trim()),
+  ], 2000);
+}
+
+/** 角色 / 服装 / 场景 / 道具设定图的生成提示词。 */
+export function elementSheetPrompt(el: WorkshopElement, workshop: FilmWorkshop | undefined, hasReference: boolean): string {
+  const style = workshop?.styleBible;
+  const lines: string[] = [];
+  if (el.kind === 'character') {
+    lines.push('角色设定图：同一角色的全身正面、侧面、背面三视图，外加一张面部特写，排列在干净的浅色背景上。');
+  } else if (el.kind === 'wardrobe') {
+    lines.push('服装设定图：整套服装的正面与背面展示，可附面料与配饰细节，干净的浅色背景，不出现文字。');
+  } else if (el.kind === 'scene') {
+    lines.push('场景设定图：展示该场景的整体空间、光线与氛围，画面中不要出现人物。');
+  } else {
+    lines.push('道具设定图：单个道具居中展示，干净的浅色背景，细节清晰。');
+  }
+  lines.push(`名称：${el.name || WORKSHOP_ELEMENT_LABELS[el.kind]}`);
+  if (el.appearance?.trim()) lines.push(`外观：${el.appearance.trim()}`);
+  if (el.wardrobe?.trim()) lines.push(`服装：${el.wardrobe.trim()}`);
+  if (el.description?.trim()) lines.push(`描述：${el.description.trim()}`);
+  if (el.kind === 'character') {
+    const wear = libraryWardrobeText(workshop);
+    if (wear && !(el.wardrobe || '').trim()) lines.push(`服装参考：${wear}`);
+  }
+  if (style?.artStyle?.trim()) lines.push(`美术风格（必须遵守）：${style.artStyle.trim()}`);
+  if (style?.palette?.trim()) lines.push(`色调：${style.palette.trim()}`);
+  if (hasReference) lines.push('以参考图中的角色 / 物体为准，保持外观、服装、配色一致。');
+  lines.push('画面中不要出现文字、标注、水印或边框。');
+  return lines.join('\n');
 }
 
 function cloneElement(el: WorkshopElement): WorkshopElement {
@@ -181,8 +313,8 @@ export function readWorkshop(raw: unknown): FilmWorkshop | undefined {
       kind,
       name: typeof row.name === 'string' ? [...row.name].slice(0, 80).join('') : WORKSHOP_ELEMENT_LABELS[kind],
       description: typeof row.description === 'string' ? [...row.description].slice(0, 2000).join('') : '',
-      ...(typeof row.appearance === 'string' && row.appearance ? { appearance: [...row.appearance].slice(0, 1000).join('') } : {}),
-      ...(typeof row.wardrobe === 'string' && row.wardrobe ? { wardrobe: [...row.wardrobe].slice(0, 1000).join('') } : {}),
+      ...(typeof row.appearance === 'string' && row.appearance ? { appearance: [...row.appearance].slice(0, 2000).join('') } : {}),
+      ...(typeof row.wardrobe === 'string' && row.wardrobe ? { wardrobe: [...row.wardrobe].slice(0, 2000).join('') } : {}),
       ...(referenceUrl ? { referenceUrl } : {}),
     });
   }
@@ -217,6 +349,7 @@ export function shotElements(workshop: FilmWorkshop | undefined, elementIds: str
 /** 风格锁定 + 挂到本镜的角色/场景/道具/服装/剧情，写成提示词段落。 */
 export function workshopPromptLines(workshop: FilmWorkshop | undefined, elementIds?: string[]): string[] {
   const lines: string[] = [];
+  workshop = workshop ? absorbStyleBibleIntoLibrary(workshop) : workshop;
   const style = workshop?.styleBible;
   if (style?.artStyle?.trim()) {
     lines.push(t('美术风格（全片锁定）：{value}', { value: style.artStyle.trim() }));
@@ -224,16 +357,16 @@ export function workshopPromptLines(workshop: FilmWorkshop | undefined, elementI
   if (style?.palette?.trim()) {
     lines.push(t('色调（全片锁定）：{value}', { value: style.palette.trim() }));
   }
-  if (style?.appearance?.trim()) {
-    lines.push(t('角色外观：{value}', { value: style.appearance.trim() }));
-  }
-  if (style?.wardrobe?.trim()) {
-    lines.push(t('服装：{value}', { value: style.wardrobe.trim() }));
-  }
+  // 全片角色外观 / 服装来自角色库、服装库条目（旧风格圣经文字已并入条目）。
+  const castLook = libraryAppearanceText(workshop);
+  if (castLook) lines.push(t('角色外观：{value}', { value: castLook }));
+  const castWear = libraryWardrobeText(workshop);
+  if (castWear) lines.push(t('服装：{value}', { value: castWear }));
   for (const el of shotElements(workshop, elementIds)) {
     const parts = [`${WORKSHOP_ELEMENT_LABELS[el.kind]}「${el.name}」`];
-    if (el.appearance?.trim()) parts.push(t('外观：{value}', { value: el.appearance.trim() }));
-    if (el.wardrobe?.trim()) parts.push(t('服装：{value}', { value: el.wardrobe.trim() }));
+    // 已在全片角色外观 / 服装里出现过的文字不再重复。
+    if (el.appearance?.trim() && !castLook.includes(el.appearance.trim())) parts.push(t('外观：{value}', { value: el.appearance.trim() }));
+    if (el.wardrobe?.trim() && !castWear.includes(el.wardrobe.trim())) parts.push(t('服装：{value}', { value: el.wardrobe.trim() }));
     if (el.description?.trim()) parts.push(el.description.trim());
     lines.push(parts.join('\n'));
   }
@@ -498,8 +631,9 @@ export function workshopElementsForApi(elements: WorkshopElement[] | undefined):
 export function workshopStyleForApi(workshop: FilmWorkshop | undefined): WorkshopStyleBible {
   const style = workshop?.styleBible;
   return {
-    appearance: style?.appearance || '',
-    wardrobe: style?.wardrobe || '',
+    // 外观 / 服装已落到角色库、服装库条目上，这里从条目汇总，接口仍拿到全片角色设定。
+    appearance: libraryAppearanceText(workshop),
+    wardrobe: libraryWardrobeText(workshop),
     artStyle: style?.artStyle || '',
     palette: style?.palette || '',
   };

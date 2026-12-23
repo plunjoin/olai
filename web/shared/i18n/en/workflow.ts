@@ -490,6 +490,36 @@ const dict: Record<string, string> = {
 
   '旧版短片项目': 'Legacy short-film projects',
   '{n} 个节点': '{n} nodes',
+
+  // 角色库 / 服装库卡片
+  '「{name}」的设定图已生成。': 'The design sheet for “{name}” is ready.',
+  '上传': 'Upload',
+  '上传设定图': 'Upload design sheet',
+  '从分镜移除': 'Remove from shots',
+  '删除这个{kind}': 'Delete this {kind}',
+  '尚无设定图': 'No design sheet yet',
+  '已在画布上选中 {n} 个分镜。': '{n} shots are selected on the canvas.',
+  '已挂 {n} 镜': 'In {n} shots',
+  '已挂到 {n} 个分镜。': 'Attached to {n} shots.',
+  '挂到全部分镜': 'Attach to all shots',
+  '挂到所选分镜 ({n})': 'Attach to selected shots ({n})',
+  '文字设定（辅助）': 'Written details (optional)',
+  '替换设定图': 'Replace design sheet',
+  '服装设定': 'Wardrobe design',
+  '未生成设定图': 'No design sheet was generated',
+  '正在生成「{name}」的设定图…': 'Generating the design sheet for “{name}”…',
+  '点卡片可查看和修改文字设定。设定图会和关键帧、上一镜末帧一起合成参考拼图，交给视频生成。': 'Click a card to view or edit its written details. Design sheets are combined with the keyframe and previous-shot last frame into one reference sheet for video generation.',
+  '生成缺失设定图': 'Generate missing design sheets',
+  '生成脚本会同时写出美术风格、色调，并把角色外观和服装写进下方角色库和服装库。分镜清单会把对白、音效、景别、运镜和角色关联写到各分镜卡片上。': 'Generating a script also writes the art style and palette, and puts character looks and wardrobe into the character and wardrobe libraries below. The shot list writes dialogue, sound, framing, camera movement, and character links onto each shot card.',
+  '生成设定图': 'Generate design sheet',
+  '画布上还没有分镜，先拆分镜或生成分镜清单。': 'There are no shots on the canvas yet. Split the storyboard or generate a shot list first.',
+  '移除设定图': 'Remove design sheet',
+  '角色外观和服装在下方角色库、服装库里用设定图管理。': 'Character looks and wardrobe are managed with design sheets in the character and wardrobe libraries below.',
+  '角色设定': 'Character design',
+  '设定图生成中…': 'Generating design sheet…',
+  '还没挂到分镜': 'Not attached to any shot',
+  '还没有{kind}。添加后可生成或上传设定图，再挂到各个分镜上反复使用。': 'No {kind} yet. Add one, generate or upload a design sheet, then reuse it across shots.',
+  '重新生成设定图': 'Regenerate design sheet',
 };
 
 export default dict;

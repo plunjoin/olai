@@ -144,3 +144,44 @@ describe('film workshop library', () => {
     expect(saved.elements?.[0].referenceUrl).toContain('/api/media/');
   });
 });
+
+describe('style bible appearance / wardrobe land in the library', () => {
+  it('moves legacy style bible text into character and wardrobe entries', async () => {
+    const { workshopOf, serializeWorkshop, workshopStyleForApi } = await import('../filmWorkshop');
+    const project = {
+      id: 'p', title: 'p', createdAt: 0, updatedAt: 0, version: 1 as const, nodes: [], edges: [],
+      workshop: {
+        styleBible: { appearance: '短发女孩，圆脸', wardrobe: '黄色雨衣', artStyle: '日系漫画', palette: '冷青' },
+        elements: [],
+      },
+    };
+    const ws = workshopOf(project);
+    expect(ws.styleBible?.appearance).toBe('');
+    expect(ws.styleBible?.wardrobe).toBe('');
+    expect(ws.elements?.find(el => el.kind === 'character')?.appearance).toBe('短发女孩，圆脸');
+    expect(ws.elements?.find(el => el.kind === 'wardrobe')?.wardrobe).toBe('黄色雨衣');
+    const saved = serializeWorkshop(ws)!;
+    expect(saved.elements?.length).toBe(2);
+    const api = workshopStyleForApi(saved);
+    expect(api.appearance).toContain('短发女孩，圆脸');
+    expect(api.wardrobe).toContain('黄色雨衣');
+    expect(api.artStyle).toBe('日系漫画');
+    // 再读一次不会重复建条目
+    const again = workshopOf({ ...project, workshop: saved });
+    expect(again.elements?.length).toBe(2);
+  });
+
+  it('fills the only character that has no appearance yet and keeps its reference image', async () => {
+    const { workshopOf } = await import('../filmWorkshop');
+    const ws = workshopOf({
+      id: 'p', title: 'p', createdAt: 0, updatedAt: 0, version: 1 as const, nodes: [], edges: [],
+      workshop: {
+        styleBible: { appearance: '银发', wardrobe: '', artStyle: '', palette: '' },
+        elements: [{ id: 'c1', kind: 'character', name: '阿宁', description: '', referenceUrl: '/api/media/abc' }],
+      },
+    });
+    expect(ws.elements).toHaveLength(1);
+    expect(ws.elements?.[0].appearance).toBe('银发');
+    expect(ws.elements?.[0].referenceUrl).toBe('/api/media/abc');
+  });
+});
