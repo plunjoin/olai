@@ -207,9 +207,9 @@
     <section class="film-workshop-section">
       <h3>{{ t('配乐') }}</h3>
       <div class="film-workshop-actions">
-        <button type="button" :disabled="busy" @click="emit('generateMusic')">{{ local.musicUrl || local.musicBlob ? t('重新生成配乐') : t('生成配乐') }}</button>
+        <button type="button" :disabled="busy" @click="emit('generateMusic')">{{ local.musicUrl || hasMusicBlob ? t('重新生成配乐') : t('生成配乐') }}</button>
         <button type="button" :disabled="busy" @click="pickMusic">{{ t('上传配乐') }}</button>
-        <button v-if="local.musicUrl || local.musicBlob" type="button" @click="clearMusic">{{ t('清除配乐') }}</button>
+        <button v-if="local.musicUrl || hasMusicBlob" type="button" @click="clearMusic">{{ t('清除配乐') }}</button>
       </div>
       <p v-if="local.musicStatus === 'pending'" class="film-workshop-hint">{{ t('配乐生成中…') }}</p>
       <p v-else-if="local.musicError" class="film-workshop-error">{{ local.musicError }}</p>
@@ -284,6 +284,8 @@ function revokeMusicPreviewUrls() {
     objectUrls.delete(key);
   }
 }
+// 模板表达式里的 Blob 会解析成组件实例属性（undefined），instanceof 直接抛错，所以在脚本里判断。
+const hasMusicBlob = computed(() => local.value.musicBlob instanceof Blob);
 const musicPreview = computed(() => {
   const ws = local.value;
   // 只用真正的 Blob：序列化后的普通对象会让 createObjectURL 抛错。
@@ -320,7 +322,8 @@ function kindIcon(kind: WorkshopElementKind) { return KIND_ICONS[kind]; }
 function countOf(kind: WorkshopElementKind) {
   return (local.value.elements || []).filter(el => el.kind === kind).length;
 }
-function hasRef(el: WorkshopElement) { return !!(el.referenceUrl || el.referenceBlob); }
+// 刷新后从记录里读回的 Blob 会变成普通对象 {}，只有真正的 Blob 才算有设定图。
+function hasRef(el: WorkshopElement) { return !!(el.referenceUrl || el.referenceBlob instanceof Blob); }
 function isGenerating(id: string) { return !!props.sheetRunningIds?.includes(id); }
 const missingSheetIds = computed(() => visible.value.filter(el => !hasRef(el)).map(el => el.id));
 const missingSheets = computed(() => missingSheetIds.value.length);
@@ -391,7 +394,7 @@ function clearMusic() {
 }
 const blobUrls = new WeakMap<Blob, string>();
 function refPreview(el: WorkshopElement) {
-  if (el.referenceBlob) {
+  if (el.referenceBlob instanceof Blob) {
     // 按 Blob 缓存，替换 / 重新生成设定图后显示新图。
     const existing = blobUrls.get(el.referenceBlob);
     if (existing) return existing;

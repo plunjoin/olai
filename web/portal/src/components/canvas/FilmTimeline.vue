@@ -174,7 +174,7 @@ const previewUrl = computed(() => previewObjectUrl.value || props.film?.mediaUrl
 
 watch(() => props.film?.mediaBlob, blob => {
   if (previewObjectUrl.value) URL.revokeObjectURL(previewObjectUrl.value);
-  previewObjectUrl.value = blob ? URL.createObjectURL(blob) : '';
+  previewObjectUrl.value = blob instanceof Blob ? URL.createObjectURL(blob) : '';
   currentTime.value = 0;
   playing.value = false;
 }, { immediate: true });

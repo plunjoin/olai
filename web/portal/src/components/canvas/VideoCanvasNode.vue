@@ -537,7 +537,7 @@ const workshopElements = computed(() => props.workshopElements || []);
 const keyframeObjectUrl = ref('');
 watch(() => props.data.keyframeBlob, blob => {
   if (keyframeObjectUrl.value) URL.revokeObjectURL(keyframeObjectUrl.value);
-  keyframeObjectUrl.value = blob ? URL.createObjectURL(blob) : '';
+  keyframeObjectUrl.value = blob instanceof Blob ? URL.createObjectURL(blob) : '';
 }, { immediate: true });
 const keyframePreview = computed(() => keyframeObjectUrl.value || props.data.keyframeUrl || '');
 function isElementLinked(id: string) {
@@ -560,7 +560,7 @@ const attachmentsFull = computed(() => attachments.value.length >= FILM_LIMITS.s
 const shotReady = computed(() => shotReadyForGeneration(props.data, props.incoming));
 const attachmentObjectUrls = new Map<string, string>();
 function attachmentUrl(item: FilmShotAttachment) {
-  if (item.mediaBlob) {
+  if (item.mediaBlob instanceof Blob) {
     const existing = attachmentObjectUrls.get(item.id);
     if (existing) return existing;
     const url = URL.createObjectURL(item.mediaBlob);
@@ -611,7 +611,7 @@ const runLabel = computed(() => {
 const blobUrl = ref('');
 watch(() => props.previewBlob, blob => {
   if (blobUrl.value) URL.revokeObjectURL(blobUrl.value);
-  blobUrl.value = blob ? URL.createObjectURL(blob) : '';
+  blobUrl.value = blob instanceof Blob ? URL.createObjectURL(blob) : '';
 }, { immediate: true });
 
 onBeforeUnmount(() => {

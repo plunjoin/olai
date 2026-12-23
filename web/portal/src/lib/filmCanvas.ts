@@ -935,16 +935,49 @@ export function isFilmCanvas(value: unknown): value is FilmCanvasProject {
   return project.version === 1 && Array.isArray(project.nodes) && Array.isArray(project.edges);
 }
 
+// 记录经过 JSON 序列化后，内存里的 Blob 会变成普通对象 {}。读回时丢掉这些假 Blob，
+// 否则 createObjectURL 会抛错，自动合并成片也会失败。
+function dropFakeBlob<T extends object, K extends keyof T>(target: T, key: K): T {
+  const value = target[key];
+  if (value === undefined || value instanceof Blob) return target;
+  const copy = { ...target };
+  delete copy[key];
+  return copy;
+}
+function dropFakeMediaBlobs(project: FilmCanvasProject): FilmCanvasProject {
+  let changed = false;
+  const nodes = project.nodes.map(node => {
+    let next = dropFakeBlob(dropFakeBlob(node, 'mediaBlob'), 'keyframeBlob');
+    if (next.attachments?.some(item => item.mediaBlob !== undefined && !(item.mediaBlob instanceof Blob))) {
+      next = { ...next, attachments: next.attachments.map(item => dropFakeBlob(item, 'mediaBlob')) };
+    }
+    if (next !== node) changed = true;
+    return next;
+  });
+  let workshop = project.workshop;
+  if (workshop) {
+    let next = dropFakeBlob(workshop, 'musicBlob');
+    if (next.elements?.some(el => el.referenceBlob !== undefined && !(el.referenceBlob instanceof Blob))) {
+      next = { ...next, elements: next.elements.map(el => dropFakeBlob(el, 'referenceBlob')) };
+    }
+    if (next !== workshop) { workshop = next; changed = true; }
+  }
+  return changed ? { ...project, nodes, workshop } : project;
+}
+
 /** 上次打开时中断的生成不会在服务端继续，打开后标成失败，让用户自己再跑。 */
-export function settleFilmProject(project: FilmCanvasProject): FilmCanvasProject {
+export function settleFilmProject(input: FilmCanvasProject): FilmCanvasProject {
+  const project = dropFakeMediaBlobs(input);
   const nodesRunning = project.nodes.some(node => node.status === 'running');
   const musicPending = project.workshop?.musicStatus === 'pending';
   if (!nodesRunning && !musicPending) return project;
   return {
     ...project,
-    nodes: project.nodes.map(node => node.status === 'running'
-      ? { ...node, status: 'failed', error: t('上次生成被中断，请重新生成。') }
-      : node),
+    nodes: project.nodes.map(node => node.status !== 'running' ? node
+      // 已经有视频或图片的节点（例如生成完成后保存媒体失败）不算中断，按完成处理，保留结果。
+      : (node.mediaUrl || node.mediaBlob instanceof Blob)
+        ? { ...node, status: 'success', error: '' }
+        : { ...node, status: 'failed', error: t('上次生成被中断，请重新生成。') }),
     workshop: musicPending
       ? {
           ...project.workshop!,

@@ -424,7 +424,7 @@ function chooseLibrary(id: string) { libraryNode.value = id; }
 function pickLibrary(asset: Asset) { const node = nodes.value.find(n => n.id === libraryNode.value)?.data as FilmNode | undefined; if (node && asset.url) { node.mediaUrl = asset.url; node.status = 'idle'; } libraryNode.value = ''; }
 async function attachMedia(event: Event) { const file = (event.target as HTMLInputElement).files?.[0]; (event.target as HTMLInputElement).value = ''; const target = attachTarget.value; attachTarget.value = null; if (target) { const node = nodes.value.find(n => n.id === target.nodeId)?.data as FilmNode | undefined; if (!file || !node) return; if (shotAttachments(node).length >= FILM_LIMITS.shotAttachments) { notify(t('分镜参考最多 {max} 个，当前有 {count} 个。', { max: FILM_LIMITS.shotAttachments, count: shotAttachments(node).length })); return; } const isImage = file.type.startsWith('image/'); const isVideo = file.type.startsWith('video/'); if (target.kind === 'image' && !isImage) { notify(t('请选择图片文件。')); return; } if (target.kind === 'video' && !isVideo) { notify(t('请选择视频文件。')); return; } try { const item: FilmShotAttachment = { id: newFilmAttachmentId(), kind: target.kind, mediaBlob: file }; item.mediaUrl = await uploadMedia(file, `${active.value.id}-${node.id}-${item.id}`, account.value.user?.id || null); registerStoredBlob(file, item.mediaUrl); node.attachments = [...shotAttachments(node), item]; } catch (e) { notify(e instanceof Error ? e.message : t('媒体上传失败')); } return; } const id = uploadingId.value; uploadingId.value = ''; const node = nodes.value.find(n => n.id === id)?.data as FilmNode | undefined; if (!file || !node) return; try { const blob = file; node.mediaBlob = blob; node.mediaUrl = await uploadMedia(blob, `${active.value.id}-${id}-media`, account.value.user?.id || null); registerStoredBlob(blob, node.mediaUrl); } catch (e) { notify(e instanceof Error ? e.message : t('媒体上传失败')); } }
 async function loadBlob(node: FilmNode, signal: AbortSignal) {
-  if (node.mediaBlob) return node.mediaBlob;
+  if (node.mediaBlob instanceof Blob) return node.mediaBlob;
   if (!node.mediaUrl) throw new Error(t('分镜 {index}「{title}」还没有视频。', { index: '', title: node.title }));
   const response = await fetch(node.mediaUrl, { signal });
   if (!response.ok) throw new Error(t('无法读取镜头 {number} 的视频。', { number: node.title }));
@@ -454,8 +454,15 @@ async function executeNode(node: FilmNode, signal: AbortSignal, extendFrom?: str
     if (!out) throw new Error(t('没有生成图片。'));
     const imageBlob = out.base64 ? new Blob([Uint8Array.from(atob(out.base64), c => c.charCodeAt(0))], { type: out.mime }) : await fetch(out.url!, { signal }).then(response => response.blob());
     node.mediaBlob = imageBlob;
-    node.mediaUrl = await uploadMedia(imageBlob, `${active.value.id}-${node.id}-out`, account.value.user?.id || null);
-    registerStoredBlob(imageBlob, node.mediaUrl);
+    // 图片已经生成。保存到媒体存储失败时仍保留内存里的图片并记为完成。
+    node.mediaUrl = undefined;
+    try {
+      node.mediaUrl = await uploadMedia(imageBlob, `${active.value.id}-${node.id}-out`, account.value.user?.id || null);
+      registerStoredBlob(imageBlob, node.mediaUrl);
+    } catch (error) {
+      if (signal.aborted) throw error;
+      node.mediaUrl = undefined;
+    }
   } else if (plan.kind === 'video') {
     const alias = filmAlias(node);
     const mode = shotMode(node);
@@ -505,8 +512,16 @@ async function executeNode(node: FilmNode, signal: AbortSignal, extendFrom?: str
       ? await pollTaskVideo(task, { request, videoContent }, signal)
       : await fetch(mediaOutputs(task, 'video')[0].url!, { signal }).then(item => item.blob());
     node.mediaBlob = blob;
-    node.mediaUrl = await uploadMedia(blob, `${active.value.id}-${node.id}-out`, account.value.user?.id || null);
-    registerStoredBlob(blob, node.mediaUrl);
+    // 视频已经生成。保存到媒体存储失败（例如存储暂不可用）时仍保留内存里的视频并记为完成，
+    // 否则这一段会停在 running，下次打开被当成「上次生成被中断」标成失败。
+    node.mediaUrl = undefined;
+    try {
+      node.mediaUrl = await uploadMedia(blob, `${active.value.id}-${node.id}-out`, account.value.user?.id || null);
+      registerStoredBlob(blob, node.mediaUrl);
+    } catch (error) {
+      if (signal.aborted) throw error;
+      node.mediaUrl = undefined;
+    }
     if (typeof task?.id === 'string' && task.id) node.videoRemoteId = task.id;
   } else {
     const response = await request('chat/completions', { method: 'POST', signal, body: JSON.stringify({ action: 'chat', messages: [{ role: 'user', content: plan.prompt }] }) });
@@ -565,7 +580,7 @@ const musicBlobIds = new WeakMap<Blob, number>();
 let musicBlobSeq = 0;
 function musicSignature() {
   const workshop = workshopOf(active.value);
-  if (workshop.musicBlob) {
+  if (workshop.musicBlob instanceof Blob) {
     let id = musicBlobIds.get(workshop.musicBlob);
     if (!id) { id = ++musicBlobSeq; musicBlobIds.set(workshop.musicBlob, id); }
     return 'music:' + id + ':' + workshop.musicBlob.size;
@@ -632,7 +647,7 @@ async function assembleReadyFilm(id: string, signature?: string) {
       });
     }
     const workshop = workshopOf(active.value);
-    let musicBlob = workshop.musicBlob;
+    let musicBlob = workshop.musicBlob instanceof Blob ? workshop.musicBlob : undefined;
     if (!musicBlob && workshop.musicUrl) {
       try { musicBlob = await fetch(workshop.musicUrl, { signal: controller.signal }).then(r => r.blob()); } catch { /* keep assembling without music */ }
     }
