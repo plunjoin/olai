@@ -488,6 +488,8 @@ const dict: Record<string, string> = {
   '生成视频时会把关键帧、上一镜末帧、角色参考图等合成一张参考拼图再上传（接口仍只能带 1 张图）。优先级：关键帧 → 上一镜末帧 → 角色/元素参考 → 挂载图。': 'When generating video, keyframe, previous last frame, and character references are composed into one sheet (the API still takes one image). Priority: keyframe → previous last frame → character/element → attached image.',
 
 
+  '旧版短片项目': 'Legacy short-film projects',
+  '{n} 个节点': '{n} nodes',
 };
 
 export default dict;
