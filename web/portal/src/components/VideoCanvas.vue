@@ -399,7 +399,8 @@ function drag(event: DragEvent, kind: FilmNodeKind) { event.dataTransfer?.setDat
 function drop(event: DragEvent) { const kind = event.dataTransfer?.getData('application/x-video-node') as FilmNodeKind; if (kind && ['image', 'video', 'text', 'film'].includes(kind)) add(kind, flow.screenToFlowCoordinate({ x: event.clientX, y: event.clientY })); }
 function validConnection(c: Connection) { return canConnectFilm(c, edges.value); }
 function connect(c: Connection) { if (!c.source || !c.target || !validConnection(c)) return; setEdges([...edges.value, { id: newFilmEdgeId(), source: c.source, target: c.target }]); }
-function disconnect(target: string, from: string) { setEdges(edges.value.filter(e => !(e.source === from && e.target === target))); }
+// 只移除这一条连线。setEdges 会整体重建连线，Vue Flow 会丢掉画面上其他已经画出来的边。
+function disconnect(target: string, from: string) { const ids = edges.value.filter(e => e.source === from && e.target === target).map(e => e.id); if (ids.length) removeEdges(ids); }
 function removeSelected() { const selected = nodes.value.filter(n => n.selected); for (const n of selected) { const next = removeFilmNode({ nodes: nodes.value.map(x => x.data as FilmNode), edges: edges.value.map(e => ({ id: e.id, from: e.source, to: e.target })) }, n.id); flow.setNodes(next.nodes.map(x => ({ id: x.id, type: x.kind, position: { x: x.x, y: x.y }, data: x }))); setEdges(next.edges.map(x => ({ id: x.id, source: x.from, target: x.to }))); } }
 async function projectAction(action: 'new'|'copy'|'delete'|'switch'|'rename', id?: string) { projectMenu.value = false; if (action === 'switch' || action === 'delete' || action === 'new' || action === 'copy') await change(action, id); else if (action === 'rename') rename(window.prompt(t('画布名称'), active.value.title) || active.value.title); }
 function chooseUpload(id: string) { libraryNode.value = ''; attachTarget.value = null; uploadingId.value = id; if (mediaInput.value) { mediaInput.value.accept = 'image/*,video/*'; mediaInput.value.click(); } }
@@ -616,8 +617,15 @@ async function assembleReadyFilm(id: string, signature?: string) {
     });
     if (token !== autoAssembleToken) return;
     film.mediaBlob = blob;
-    film.mediaUrl = await uploadMedia(blob, `${active.value.id}-${film.id}-film`, account.value.user?.id || null);
-    registerStoredBlob(blob, film.mediaUrl);
+    // 成片已经合好。保存到媒体存储失败（例如存储暂不可用）时仍保留内存里的成片，
+    // 并记下签名，否则状态变成失败后会一遍遍重新合并，成片也留不下来。
+    try {
+      film.mediaUrl = await uploadMedia(blob, `${active.value.id}-${film.id}-film`, account.value.user?.id || null);
+      registerStoredBlob(blob, film.mediaUrl);
+    } catch {
+      if (token !== autoAssembleToken) return;
+      film.mediaUrl = undefined;
+    }
     (film as FilmNode & { assembleSignature?: string }).assembleSignature = signature || '';
     film.status = 'success';
   } catch (error) {
@@ -810,8 +818,13 @@ async function generateWorkshopMusic() {
     const blob = out.base64
       ? base64Blob(out.base64, out.mime || 'audio/mpeg')
       : await fetch(out.url!, { signal: controller.signal }).then(r => r.blob());
-    const musicUrl = await uploadMedia(blob, `${active.value.id}-music`, account.value.user?.id || null);
-    registerStoredBlob(blob, musicUrl);
+    let musicUrl: string | undefined;
+    try {
+      musicUrl = await uploadMedia(blob, `${active.value.id}-music`, account.value.user?.id || null);
+      registerStoredBlob(blob, musicUrl);
+    } catch {
+      musicUrl = undefined;
+    }
     patchWorkshop({ ...workshopOf(active.value), musicBlob: blob, musicUrl, musicStatus: 'completed', musicError: undefined });
   } catch (error) {
     if (!controller.signal.aborted) {
@@ -827,24 +840,28 @@ async function generateWorkshopMusic() {
   }
 }
 async function uploadWorkshopMusic(file: File) {
+  // 本地媒体存储不可用时仍保留内存里的配乐，合成成片才能混音。
+  let musicUrl: string | undefined;
   try {
-    const musicUrl = await uploadMedia(file, `${active.value.id}-music`, account.value.user?.id || null);
+    musicUrl = await uploadMedia(file, `${active.value.id}-music`, account.value.user?.id || null);
     registerStoredBlob(file, musicUrl);
-    patchWorkshop({ ...workshopOf(active.value), musicBlob: file, musicUrl, musicStatus: 'completed', musicError: undefined });
   } catch (error) {
     notify(error instanceof Error ? error.message : t('媒体上传失败'));
   }
+  patchWorkshop({ ...workshopOf(active.value), musicBlob: file, musicUrl, musicStatus: 'completed', musicError: undefined });
 }
 async function uploadElementRef(elementId: string, file: File) {
+  // 设定图同样：上传失败也先留在浏览器内存，刷新前仍可挂到分镜。
+  let referenceUrl: string | undefined;
   try {
-    const referenceUrl = await uploadMedia(file, `${active.value.id}-${elementId}-ref`, account.value.user?.id || null);
+    referenceUrl = await uploadMedia(file, `${active.value.id}-${elementId}-ref`, account.value.user?.id || null);
     registerStoredBlob(file, referenceUrl);
-    const workshop = workshopOf(active.value);
-    const elements = (workshop.elements || []).map(el => el.id === elementId ? { ...el, referenceUrl, referenceBlob: file } : el);
-    patchWorkshop({ ...workshop, elements });
   } catch (error) {
     notify(error instanceof Error ? error.message : t('媒体上传失败'));
   }
+  const workshop = workshopOf(active.value);
+  const elements = (workshop.elements || []).map(el => el.id === elementId ? { ...el, referenceUrl, referenceBlob: file } : el);
+  patchWorkshop({ ...workshop, elements });
 }
 function chooseKeyframe(nodeId: string) {
   keyframeTarget.value = nodeId;

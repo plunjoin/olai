@@ -17,6 +17,11 @@ import (
 var secretEnvRE = regexp.MustCompile(`(?i)(?:^|_)(?:API_?KEY|KEY|TOKEN|SECRET|PASSWORD)(?:$|_)`)
 var promptSplitRE = regexp.MustCompile(`[\n。]`)
 
+// jsonShapeLineRE 匹配提示词里只描述 JSON 结构的行，例如 `"styleBible": {`。
+// 模型按要求输出 JSON 时会原样写出这一行，它不是需要保密的提示词内容；
+// 一旦被替换成 [已隐藏]，编剧返回的 JSON 就无法解析。
+var jsonShapeLineRE = regexp.MustCompile(`^\s*"[A-Za-z0-9_]+"\s*:\s*[\[{]\s*,?\s*$`)
+
 func (m *Manager) PrivateValues(extra []string) []string {
 	prompts := append([]string{m.Settings.Get("AI_SYSTEM_PROMPT")}, prompt.Texts()...)
 	prompts = append(prompts, extra...)
@@ -40,9 +45,10 @@ func (m *Manager) PrivateValues(extra []string) []string {
 	values = append(values, prompts...)
 	for _, promptText := range prompts {
 		for _, part := range promptSplitRE.Split(promptText, -1) {
-			if len([]rune(part)) >= 15 {
-				values = append(values, part)
+			if len([]rune(part)) < 15 || jsonShapeLineRE.MatchString(part) {
+				continue
 			}
+			values = append(values, part)
 		}
 	}
 	seen := map[string]bool{}
