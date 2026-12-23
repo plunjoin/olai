@@ -590,6 +590,15 @@ func (s *Server) proxyRespond(pc *proxyContext, upstream *http.Response, setMode
 				s.proxyError(w, err, true, pc.timeoutCtx, r)
 				return
 			}
+		} else if generation != nil && (generation.Kind == "music" || generation.Kind == "image") && pc.publicTaskID == "" && !s.ossEnabled() {
+			// Without object storage the browser cannot fetch provider CDN URLs
+			// (CSP connect-src 'self'). Inline the bytes so the client keeps working.
+			result, err = s.Media.InlineGeneratedJSON(pc.timeoutCtx, value, generation.Kind)
+			if err != nil {
+				pc.refund()
+				s.proxyError(w, err, true, pc.timeoutCtx, r)
+				return
+			}
 		} else {
 			kind := ""
 			if generation != nil {

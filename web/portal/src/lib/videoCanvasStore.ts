@@ -129,8 +129,10 @@ export function useVideoCanvasStore(user: string | null) {
 
   watch(editing, () => { typing = false; });
 
-  function beginRun() {
-    if (runningCount.value === 0) remember();
+  // recordHistory=false 用于自动合并成片：合并是后台自动发生的，不是用户的一步操作。
+  // 若记入撤销栈，删掉一段后第一次撤销只会退回「已删除、成片还没合好」的状态，被去掉的片段要再撤一次才回来。
+  function beginRun(recordHistory = true) {
+    if (recordHistory && runningCount.value === 0) remember();
     runningCount.value++;
   }
 

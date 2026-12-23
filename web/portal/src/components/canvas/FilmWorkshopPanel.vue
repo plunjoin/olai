@@ -275,17 +275,36 @@ const labels = WORKSHOP_ELEMENT_LABELS;
 const local = computed(() => workshopOf(props.project));
 const visible = computed(() => (local.value.elements || []).filter(el => el.kind === filter.value));
 const selected = computed(() => (local.value.elements || []).find(el => el.id === selectedId.value));
+const musicBlobKeys = new WeakMap<Blob, number>();
+let musicBlobKeySeq = 0;
+function revokeMusicPreviewUrls() {
+  for (const [key, url] of [...objectUrls.entries()]) {
+    if (!key.startsWith('music:')) continue;
+    URL.revokeObjectURL(url);
+    objectUrls.delete(key);
+  }
+}
 const musicPreview = computed(() => {
   const ws = local.value;
-  if (ws.musicBlob) {
-    const key = 'music';
+  // 只用真正的 Blob：序列化后的普通对象会让 createObjectURL 抛错。
+  if (ws.musicBlob instanceof Blob) {
+    let id = musicBlobKeys.get(ws.musicBlob);
+    if (!id) {
+      id = ++musicBlobKeySeq;
+      musicBlobKeys.set(ws.musicBlob, id);
+    }
+    const key = 'music:' + id;
     const existing = objectUrls.get(key);
     if (existing) return existing;
+    revokeMusicPreviewUrls();
     const url = URL.createObjectURL(ws.musicBlob);
     objectUrls.set(key, url);
     return url;
   }
-  return ws.musicUrl || '';
+  revokeMusicPreviewUrls();
+  // 同站 /api/media/… 可直接播；外链留给服务端内联，避免 CSP 拦截。
+  const url = ws.musicUrl || '';
+  return url.startsWith('/') || url.startsWith('blob:') ? url : '';
 });
 
 // 切换分类时收起详情；不再默认展开第一条，免得一排输入框抢在卡片前面。

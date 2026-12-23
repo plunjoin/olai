@@ -3,7 +3,7 @@
     <header class="workspace-toolbar canvas-header">
       <h1><button class="canvas-project" @click="projectMenu = true"><FolderOpen :size="18" /><span>{{ active.title }}</span><ChevronDown :size="16" /></button></h1>
       <span class="canvas-save" role="status">{{ saveState === 'saving' ? t('保存中…') : saveState === 'failed' ? t('保存失败') : t('已自动保存') }}</span>
-      <div class="canvas-actions"><button :disabled="!undoStack.length" :aria-label="t('撤销')" @click="history(true)"><Undo2 :size="18" /></button><button :disabled="!redoStack.length" :aria-label="t('重做')" @click="history(false)"><Redo2 :size="18" /></button><button :disabled="!nodes.some(n => n.selected)" :aria-label="t('删除所选')" @click="removeSelected"><Trash2 :size="17" /></button></div>
+      <div class="canvas-actions"><button :disabled="!undoStack.length" :aria-label="t('撤销')" @click="undoRedo(true)"><Undo2 :size="18" /></button><button :disabled="!redoStack.length" :aria-label="t('重做')" @click="undoRedo(false)"><Redo2 :size="18" /></button><button :disabled="!nodes.some(n => n.selected)" :aria-label="t('删除所选')" @click="removeSelected"><Trash2 :size="17" /></button></div>
     </header>
     <input ref="mediaInput" hidden type="file" accept="image/*,video/*" @change="attachMedia" />
     <input ref="keyframeInput" hidden type="file" accept="image/*" @change="attachKeyframe" />
@@ -546,6 +546,13 @@ const activeFilm = computed(() => {
 let autoAssembleTimer: ReturnType<typeof setTimeout> | undefined;
 let autoAssembleToken = 0;
 
+// 撤销/重做恢复的是快照。本地成片没能存进媒体存储时，快照里可能没有成片，
+// 而分镜组合没变，自动合并不会被触发，预览就停在「成片还没出来」。恢复后补一次合并检查。
+function undoRedo(back: boolean) {
+  if (busy.value) return;
+  history(back);
+  void nextTick(() => scheduleAutoAssemble());
+}
 function scheduleAutoAssemble(filmId?: string) {
   const id = filmId || activeFilm.value?.id;
   if (!id) return;
@@ -553,16 +560,39 @@ function scheduleAutoAssemble(filmId?: string) {
   autoAssembleTimer = setTimeout(() => { void maybeAutoAssemble(id); }, 450);
 }
 
+// 配乐也决定成片内容：签名里带上有无配乐以及是哪一段配乐，换了配乐或清除配乐后旧成片不会被当成已经合好。
+const musicBlobIds = new WeakMap<Blob, number>();
+let musicBlobSeq = 0;
+function musicSignature() {
+  const workshop = workshopOf(active.value);
+  if (workshop.musicBlob) {
+    let id = musicBlobIds.get(workshop.musicBlob);
+    if (!id) { id = ++musicBlobSeq; musicBlobIds.set(workshop.musicBlob, id); }
+    return 'music:' + id + ':' + workshop.musicBlob.size;
+  }
+  if (workshop.musicUrl) return 'music-url:' + workshop.musicUrl;
+  return 'music:none';
+}
+function assemblySignature(shots: { node: FilmNode }[]) {
+  return shots.map(shot => {
+    const span = filmShotSpan(shot.node);
+    return [shot.node.id, span.start, span.length, shot.node.dialogue || '', workshopOf(active.value).includeSubtitles !== false ? 1 : 0].join(':');
+  }).join('|') + '#' + musicSignature();
+}
+// 配乐上传、生成或清除后，如果分镜视频已经齐了，重新合并，让成片用上新的配乐。
+function reassembleAfterMusicChange() {
+  const film = activeFilm.value;
+  if (!film) return;
+  (film as FilmNode & { assembleSignature?: string }).assembleSignature = '';
+  scheduleAutoAssemble(film.id);
+}
 async function maybeAutoAssemble(filmId: string) {
   if (busy.value) return;
   const film = nodes.value.find(item => item.id === filmId)?.data as FilmNode | undefined;
   if (!film || film.kind !== 'film') return;
   const plan = planFilmAssembly(film, graphNodes(), graphEdges());
   if (!plan.ok) return;
-  const signature = plan.shots.map(shot => {
-    const span = filmShotSpan(shot.node);
-    return [shot.node.id, span.start, span.length, shot.node.dialogue || '', workshopOf(active.value).includeSubtitles !== false ? 1 : 0].join(':');
-  }).join('|');
+  const signature = assemblySignature(plan.shots);
   if (film.mediaBlob && (film as FilmNode & { assembleSignature?: string }).assembleSignature === signature && film.status === 'success') {
     return;
   }
@@ -583,7 +613,7 @@ async function assembleReadyFilm(id: string, signature?: string) {
   film.status = 'running';
   film.error = '';
   progress.value = t('正在合并 {count} 段分镜…', { count: assembly.shots.length });
-  beginRun();
+  beginRun(false);
   try {
     const shots = [];
     for (const shot of assembly.shots) {
@@ -784,7 +814,10 @@ function unlinkElementFromShots(elementId: string) {
 }
 
 function onWorkshopChange(workshop: FilmWorkshop) {
+  const before = musicSignature();
   patchWorkshop(workshop);
+  // 面板里的「清除配乐」走这里。
+  if (musicSignature() !== before) reassembleAfterMusicChange();
 }
 async function generateWorkshopMusic() {
   if (busy.value) return;
@@ -799,6 +832,7 @@ async function generateWorkshopMusic() {
   const controller = new AbortController();
   running.value = controller;
   beginRun();
+  let musicChanged = false;
   patchWorkshop({ ...workshop, musicStatus: 'pending', musicError: undefined });
   try {
     const response = await generateAudio({
@@ -826,6 +860,7 @@ async function generateWorkshopMusic() {
       musicUrl = undefined;
     }
     patchWorkshop({ ...workshopOf(active.value), musicBlob: blob, musicUrl, musicStatus: 'completed', musicError: undefined });
+    musicChanged = true;
   } catch (error) {
     if (!controller.signal.aborted) {
       patchWorkshop({
@@ -837,6 +872,8 @@ async function generateWorkshopMusic() {
   } finally {
     endRun();
     if (running.value === controller) running.value = null;
+    // 生成期间 busy，合并检查会直接返回，所以等结束、busy 解除后再安排。
+    if (musicChanged) reassembleAfterMusicChange();
   }
 }
 async function uploadWorkshopMusic(file: File) {
@@ -849,6 +886,7 @@ async function uploadWorkshopMusic(file: File) {
     notify(error instanceof Error ? error.message : t('媒体上传失败'));
   }
   patchWorkshop({ ...workshopOf(active.value), musicBlob: file, musicUrl, musicStatus: 'completed', musicError: undefined });
+  reassembleAfterMusicChange();
 }
 async function uploadElementRef(elementId: string, file: File) {
   // 设定图同样：上传失败也先留在浏览器内存，刷新前仍可挂到分镜。
@@ -1091,10 +1129,14 @@ async function applyShotKeyframe(node: FilmNode, signal: AbortSignal) {
   const outputs = mediaOutputs(await response.json(), 'image');
   if (!outputs.length) throw new Error(t('未生成关键帧图片'));
   const blob = await mediaOutputBlob(outputs[0], signal);
-  const keyframeUrl = await uploadMedia(blob, `${active.value.id}-${node.id}-keyframe`, account.value.user?.id || null);
-  registerStoredBlob(blob, keyframeUrl);
+  // 图片已经生成。先放进节点，保存到媒体存储失败（例如存储暂不可用）时关键帧仍能显示并用于参考拼图。
   node.keyframeBlob = blob;
-  node.keyframeUrl = keyframeUrl;
+  node.keyframeUrl = undefined;
+  try {
+    const keyframeUrl = await uploadMedia(blob, `${active.value.id}-${node.id}-keyframe`, account.value.user?.id || null);
+    registerStoredBlob(blob, keyframeUrl);
+    node.keyframeUrl = keyframeUrl;
+  } catch { /* 保留内存里的关键帧 */ }
   node.keyframeStatus = 'completed';
   node.keyframeError = undefined;
 }
