@@ -177,6 +177,56 @@
           @blur="emit('editing', false)"
         />
       </label>
+      <label class="video-node-field nodrag nopan nowheel">
+        <span>{{ t('对白 / 旁白') }}</span>
+        <textarea
+          v-model="data.dialogue"
+          rows="2"
+          maxlength="8000"
+          :placeholder="t('这个镜头中说的话…')"
+          @focus="emit('editing', true)"
+          @blur="emit('editing', false)"
+        />
+      </label>
+      <label class="video-node-field nodrag nopan nowheel">
+        <span>{{ t('音效备注') }}</span>
+        <input
+          v-model="data.soundNotes"
+          maxlength="200"
+          :placeholder="t('雨声、脚步声…')"
+          @focus="emit('editing', true)"
+          @blur="emit('editing', false)"
+        />
+      </label>
+      <div class="video-node-elements nodrag nopan">
+        <div class="video-node-attachments-head">
+          <span>{{ t('挂到本镜') }}</span>
+        </div>
+        <p v-if="!workshopElements.length" class="video-film-note">{{ t('先在左侧创作管理里添加角色 / 元素 / 道具 / 服装 / 剧情。') }}</p>
+        <div v-else class="video-element-chips">
+          <label v-for="el in workshopElements" :key="el.id" class="video-element-chip">
+            <input type="checkbox" :checked="isElementLinked(el.id)" @change="toggleElement(el.id, $event)" />
+            <span>{{ el.name || el.kind }}</span>
+          </label>
+        </div>
+      </div>
+      <div class="video-node-keyframe nodrag nopan">
+        <div class="video-node-attachments-head">
+          <span>{{ t('关键帧') }}</span>
+          <div class="canvas-row">
+            <button type="button" :disabled="busy" @click="emit('uploadKeyframe', id)">{{ data.keyframeUrl || data.keyframeBlob ? t('替换关键帧') : t('上传关键帧') }}</button>
+            <button v-if="data.keyframeUrl || data.keyframeBlob" type="button" @click="clearKeyframe">{{ t('清除') }}</button>
+          </div>
+        </div>
+        <div v-if="keyframePreview" class="video-attachment-thumb">
+          <img :src="keyframePreview" alt="" />
+        </div>
+        <p class="video-film-note">{{ t('关键帧优先作为视频参考图；没有关键帧时可用上一镜末帧或角色参考图。') }}</p>
+      </div>
+      <label class="video-prev-frame nodrag nopan">
+        <input type="checkbox" :checked="data.usePreviousFrame !== false" @change="setPreviousFrame($event)" />
+        <span>{{ t('用上一镜末帧作参考') }}</span>
+      </label>
       <div class="video-node-attachments nodrag nopan">
         <div class="video-node-attachments-head">
           <span>{{ t('本镜参考') }}</span>
@@ -318,6 +368,7 @@
         <button v-else-if="!running" type="button" class="canvas-primary" :disabled="uploading || !assemblyReady" @click="emit('assemble', id)">
           <Clapperboard :size="15" />{{ t('合成成片') }}
         </button>
+        <button v-if="!running" type="button" :disabled="uploading" @click="emit('exportSrt', id)">{{ t('导出 SRT 字幕') }}</button>
         <button v-else type="button" class="video-cancel-btn" @click="emit('cancel', id)">
           <LoaderCircle :size="15" class="spin" />{{ t('取消生成') }}
         </button>
@@ -382,11 +433,12 @@ import {
   type FilmAssemblyShot, type FilmNode, type FilmRef, type FilmShotAttachment, type FilmVideoMode,
 } from '../../lib/filmCanvas';
 import { modelPriceLabel } from '../../lib/modelPrices';
+import type { WorkshopElement } from '../../lib/filmWorkshop';
 import type { PublicModel } from '../../lib/types';
 import { promptAction } from '../../composables/dialog';
 import { t, tIn } from '../../lib/i18n';
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   id: string;
   data: FilmNode;
   incoming: FilmRef[];
@@ -397,7 +449,9 @@ const props = defineProps<{
   uploading?: boolean;
   notice?: string;
   videoModels?: PublicModel[];
-}>();
+  workshopElements?: WorkshopElement[];
+  includeSubtitles?: boolean;
+}>(), { workshopElements: () => [], includeSubtitles: true });
 
 const emit = defineEmits<{
   editing: [active: boolean];
@@ -406,6 +460,7 @@ const emit = defineEmits<{
   library: [nodeId: string];
   attachRef: [nodeId: string, kind: 'image' | 'video'];
   removeAttachment: [nodeId: string, attachmentId: string];
+  uploadKeyframe: [nodeId: string];
   download: [nodeId: string];
   duplicate: [nodeId: string];
   run: [nodeId: string];
@@ -414,6 +469,7 @@ const emit = defineEmits<{
   board: [nodeId: string];
   reorder: [nodeId: string, direction: -1 | 1];
   cancel: [nodeId: string];
+  exportSrt: [nodeId: string];
 }>();
 
 const running = computed(() => props.data.status === 'running');
@@ -466,6 +522,29 @@ function shotMark(shot: FilmAssemblyShot) {
 }
 const fedFilm = computed(() => props.data.kind === 'video' ? filmFedBy(props.data.id, props.graphNodes, props.graphEdges) : undefined);
 const attachments = computed(() => shotAttachments(props.data));
+const workshopElements = computed(() => props.workshopElements || []);
+const keyframeObjectUrl = ref('');
+watch(() => props.data.keyframeBlob, blob => {
+  if (keyframeObjectUrl.value) URL.revokeObjectURL(keyframeObjectUrl.value);
+  keyframeObjectUrl.value = blob ? URL.createObjectURL(blob) : '';
+}, { immediate: true });
+const keyframePreview = computed(() => keyframeObjectUrl.value || props.data.keyframeUrl || '');
+function isElementLinked(id: string) {
+  return !!props.data.elementIds?.includes(id);
+}
+function toggleElement(id: string, event: Event) {
+  const checked = (event.target as HTMLInputElement).checked;
+  const current = new Set(props.data.elementIds || []);
+  if (checked) current.add(id); else current.delete(id);
+  props.data.elementIds = [...current];
+}
+function clearKeyframe() {
+  props.data.keyframeUrl = undefined;
+  props.data.keyframeBlob = undefined;
+}
+function setPreviousFrame(event: Event) {
+  props.data.usePreviousFrame = (event.target as HTMLInputElement).checked;
+}
 const attachmentsFull = computed(() => attachments.value.length >= FILM_LIMITS.shotAttachments);
 const shotReady = computed(() => shotReadyForGeneration(props.data, props.incoming));
 const attachmentObjectUrls = new Map<string, string>();
@@ -526,6 +605,7 @@ watch(() => props.previewBlob, blob => {
 
 onBeforeUnmount(() => {
   if (blobUrl.value) URL.revokeObjectURL(blobUrl.value);
+  if (keyframeObjectUrl.value) URL.revokeObjectURL(keyframeObjectUrl.value);
   for (const url of attachmentObjectUrls.values()) URL.revokeObjectURL(url);
   attachmentObjectUrls.clear();
 });

@@ -1,14 +1,14 @@
 <template>
   <dialog ref="dialog" class="canvas-dialog" aria-labelledby="video-project-title" @close="emit('close')" @keydown.stop>
     <header>
-      <h2 id="video-project-title">{{ t('视频画布项目') }}</h2>
+      <h2 id="video-project-title">{{ t('短片工坊项目') }}</h2>
       <button :aria-label="t('关闭')" @click="dialog?.close()"><X :size="18" /></button>
     </header>
     <div class="project-actions">
-      <button class="canvas-primary" @click="emit('action', 'new')"><Plus :size="16" />{{ t('新建画布') }}</button>
+      <button class="canvas-primary" @click="emit('action', 'new')"><Plus :size="16" />{{ t('新建短片') }}</button>
       <button @click="emit('action', 'rename')"><Pencil :size="15" />{{ t('重命名') }}</button>
-      <button @click="emit('action', 'copy')"><Copy :size="15" />{{ t('复制画布') }}</button>
-      <button @click="emit('action', 'delete')"><Trash2 :size="15" />{{ t('删除画布') }}</button>
+      <button @click="emit('action', 'copy')"><Copy :size="15" />{{ t('复制短片') }}</button>
+      <button @click="emit('action', 'delete')"><Trash2 :size="15" />{{ t('删除短片') }}</button>
     </div>
     <div class="project-list">
       <button v-for="project in entries" :key="project.id" :aria-current="project.id === active.id" @click="emit('action', 'switch', project.id)">

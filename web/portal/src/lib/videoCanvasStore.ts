@@ -171,7 +171,7 @@ export function useVideoCanvasStore(user: string | null) {
     timer = undefined;
     revision++;
     const mounted = loaded.value;
-    const settled = settleFilmProject(project);
+    const settled = settleFilmProject({ ...project, workshop: project.workshop ?? { idea: '', script: '', styleBible: { appearance: '', wardrobe: '', artStyle: '', palette: '' }, elements: [], useContinuousShot: false, usePreviousFrame: true, includeSubtitles: true } });
     activeLegacy.value = null;
     active.value = settled;
     measured = false;
@@ -245,6 +245,11 @@ export function useVideoCanvasStore(user: string | null) {
     schedule();
   }
 
+  function patchWorkshop(workshop: FilmCanvasProject['workshop']) {
+    active.value = { ...active.value, workshop };
+    schedule();
+  }
+
   async function load() {
     if (switching.value || loaded.value) return;
     switching.value = true;
@@ -292,6 +297,6 @@ export function useVideoCanvasStore(user: string | null) {
     flow, loaded, switching, saveState, saveError, projects, legacyProjects, activeLegacy,
     active, undoStack, redoStack, editing, runningCount, isCurrent,
     save, load, fit, focus, onMeasured, history, beginRun, endRun, graph,
-    change, rename, openLegacy, closeLegacy, replaceGraph,
+    change, rename, patchWorkshop, openLegacy, closeLegacy, replaceGraph,
   };
 }

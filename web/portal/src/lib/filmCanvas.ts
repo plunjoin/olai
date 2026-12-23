@@ -1,8 +1,12 @@
 import type { Connection, Edge, Node, XYPosition } from '@vue-flow/core';
 import { t, tIn } from './i18n';
+import {
+  serializeWorkshop, workshopPromptLines, shotDialogueLines, pickVideoFrame,
+  type FilmWorkshop,
+} from './filmWorkshop';
 
 /**
- * 视频画布。
+ * 短片工坊画布（原视频画布）。
  *
  * 节点有图片、视频、文本、成片四种。连线表示上游是下游的参考；
  * 连进成片的视频按连线顺序排成分镜，在本机拼成一段完整视频。
@@ -102,6 +106,19 @@ export interface FilmNode {
   analysis?: string;
   /** 分镜卡片上直接挂的参考图/参考视频。 */
   attachments?: FilmShotAttachment[];
+  /** 对白 / 旁白，合成时可烧进字幕并导出 SRT。 */
+  dialogue?: string;
+  /** 音效备注，写入生成提示词。 */
+  soundNotes?: string;
+  /** 挂到本镜的角色库 / 元素 / 道具 / 服装 / 剧情 id。 */
+  elementIds?: string[];
+  /** 关键帧：作视频生成的首帧参考图。 */
+  keyframeUrl?: string;
+  keyframeBlob?: Blob;
+  /** 本镜是否用上一镜末帧作参考（覆盖项目默认时可单独关）。 */
+  usePreviousFrame?: boolean;
+  /** task 模式下连续长镜头的上一镜视频任务 id。 */
+  videoRemoteId?: string;
   mediaUrl?: string;
   /** 本次打开页面里的文件。保存时上传，不写进记录。 */
   mediaBlob?: Blob;
@@ -130,7 +147,7 @@ export type FilmMediaSource = { mediaUrl?: string; mediaBlob?: Blob; title?: str
 
 export type FilmPlan =
   | { ok: true; kind: 'image'; prompt: string; references: FilmNode[]; ratio: string; imageSize: string; notice?: string }
-  | { ok: true; kind: 'video'; prompt: string; seconds: number; ratio: '16:9' | '9:16'; resolution: string; frame?: FilmMediaSource; notice?: string }
+  | { ok: true; kind: 'video'; prompt: string; seconds: number; ratio: '16:9' | '9:16'; resolution: string; frame?: FilmMediaSource; extendFrom?: string; capturePreviousFrame?: boolean; notice?: string }
   | { ok: true; kind: 'text'; prompt: string; notice?: string }
   | { ok: false; reason: string };
 
@@ -166,14 +183,16 @@ export interface FilmCanvasProject {
   version: 1;
   nodes: FilmNode[];
   edges: FilmEdge[];
+  /** 角色库、元素、道具、服装、剧情与风格锁定等项目级管理。 */
+  workshop?: FilmWorkshop;
 }
 
 /** 卡片实际宽高。视频卡片含提示词、时长和生成按钮，空卡就有差不多 500 高，不能按 280 去排。 */
 const NODE_SIZE: Record<FilmNodeKind, { width: number; height: number }> = {
   image: { width: 320, height: 360 },
-  video: { width: 320, height: 820 },
+  video: { width: 320, height: 980 },
   text: { width: 320, height: 280 },
-  film: { width: 320, height: 640 },
+  film: { width: 320, height: 760 },
 };
 const PLACE_GAP = 48;
 
@@ -266,6 +285,9 @@ export function shotAttachments(node: FilmNode): FilmShotAttachment[] {
 export function shotReadyForGeneration(node: FilmNode, edgeRefs: FilmRef[] = []): boolean {
   if (node.prompt.trim()) return true;
   if (node.framing?.trim() || node.cameraMovement?.trim() || node.dramaAnalysis?.trim()) return true;
+  if (node.dialogue?.trim() || node.soundNotes?.trim()) return true;
+  if (node.elementIds?.length) return true;
+  if (node.keyframeUrl || node.keyframeBlob) return true;
   if (shotAttachments(node).some(item => item.mediaUrl || item.mediaBlob)) return true;
   return edgeRefs.some(ref => {
     if (ref.node.kind === 'text') return !!ref.node.content.trim();
@@ -313,9 +335,11 @@ export function filmReferenceMotionNotes(refs: FilmRef[], attachments: FilmShotA
   return [...fromAttachments, ...fromEdges];
 }
 
-export function composeFilmPrompt(node: FilmNode, refs: FilmRef[]): string {
+export function composeFilmPrompt(node: FilmNode, refs: FilmRef[], workshop?: FilmWorkshop): string {
   const own = node.prompt.trim();
   const craft = node.kind === 'video' ? filmCraftLines(node) : [];
+  const workshopLines = node.kind === 'video' ? workshopPromptLines(workshop, node.elementIds) : [];
+  const dialogue = node.kind === 'video' ? shotDialogueLines(node) : [];
   const notes = refs
     .filter(ref => ref.node.kind === 'text' && ref.node.content.trim() && !own.includes(ref.node.content.trim()))
     .map(ref => `${ref.token}
@@ -328,7 +352,7 @@ ${ref.node.content.trim()}`);
       .filter(item => item.kind === 'image' && (item.mediaUrl || item.mediaBlob) && item.note?.trim())
       .map((item, index) => t('挂载参考图 {index}', { index: index + 1 }) + '\n' + t('用户备注：{value}', { value: item.note!.trim() }))
     : [];
-  return [...craft, own, ...notes, ...attachedImageNotes, ...motion].filter(Boolean).join('\n\n');
+  return [...workshopLines, ...craft, ...dialogue, own, ...notes, ...attachedImageNotes, ...motion].filter(Boolean).join('\n\n');
 }
 
 function imageRefs(refs: FilmRef[]): FilmNode[] {
@@ -410,12 +434,12 @@ export function filmHeldReason(node: FilmNode, nodes: FilmNode[], edges: FilmEdg
     : t('先给分镜 {index}「{title}」写提示词、镜头卡或挂上参考，或上传一段视频。', { index: missing.index, title: missing.node.title });
 }
 
-export function planFilmGeneration(node: FilmNode, nodes: FilmNode[], edges: FilmEdge[], videoMode: FilmVideoMode): FilmPlan {
+export function planFilmGeneration(node: FilmNode, nodes: FilmNode[], edges: FilmEdge[], videoMode: FilmVideoMode, workshop?: FilmWorkshop, extendFrom?: string): FilmPlan {
   if (node.kind === 'film') {
     return { ok: false, reason: t('成片由连入的分镜在本机拼接，不单独生成。') };
   }
   const refs = filmRefs(nodes, edges, node.id);
-  const prompt = node.kind === 'video' ? filmStoryPrompt(node, nodes, edges) : composeFilmPrompt(node, refs);
+  const prompt = node.kind === 'video' ? filmStoryPrompt(node, nodes, edges, workshop) : composeFilmPrompt(node, refs, workshop);
   if (node.kind === 'text') {
     if (!node.prompt.trim()) return { ok: false, reason: t('这个节点还没有提示词。') };
     const watches = refs.some(ref => ref.node.kind !== 'text');
@@ -451,12 +475,16 @@ export function planFilmGeneration(node: FilmNode, nodes: FilmNode[], edges: Fil
     };
   }
   // 参考视频不能作为 inputReference 上传；画面分析与备注已写进提示词。
+  // 视频接口只收 1 张参考图：关键帧 / 上一镜末帧 / 角色参考 / 挂载图 由 pickVideoFrame 择一。
   const limits = videoMode === 'task' ? FILM_LIMITS.taskSeconds : FILM_LIMITS.chatSeconds;
   const imageCount = pictures.length + attachedImages.length;
-  if (videoMode !== 'task' && imageCount > 0) {
+  const prefersSpecialFrame = !!(node.keyframeUrl || node.keyframeBlob || extendFrom
+    || node.usePreviousFrame || workshop?.usePreviousFrame
+    || (node.elementIds || []).length);
+  if (videoMode !== 'task' && imageCount > 0 && !prefersSpecialFrame) {
     return { ok: false, reason: t('对话视频不能带参考图，最长 {seconds} 秒。', { seconds: limits.max }) };
   }
-  if (imageCount > 1) {
+  if (!prefersSpecialFrame && imageCount > 1) {
     return { ok: false, reason: t('出视频只能带 1 张参考图，当前有 {count} 张。', { count: imageCount }) };
   }
   if (pictures[0] && !pictures[0].mediaUrl && !pictures[0].mediaBlob) {
@@ -478,11 +506,38 @@ export function planFilmGeneration(node: FilmNode, nodes: FilmNode[], edges: Fil
   }
   const hasVideoRef = refs.some(ref => ref.node.kind === 'video')
     || shotAttachments(node).some(item => item.kind === 'video' && (item.mediaUrl || item.mediaBlob));
-  const frame: FilmMediaSource | undefined = attachedImages[0]
-    ? { mediaUrl: attachedImages[0].mediaUrl, mediaBlob: attachedImages[0].mediaBlob, title: t('挂载参考图') }
-    : pictures[0]
-      ? { mediaUrl: pictures[0].mediaUrl, mediaBlob: pictures[0].mediaBlob, title: pictures[0].title }
-      : undefined;
+  const attachedSources: FilmMediaSource[] = attachedImages.map(item => ({
+    mediaUrl: item.mediaUrl, mediaBlob: item.mediaBlob, title: t('挂载参考图'),
+  }));
+  const edgeSources: FilmMediaSource[] = pictures.map(picture => ({
+    mediaUrl: picture.mediaUrl, mediaBlob: picture.mediaBlob, title: picture.title,
+  }));
+  const previous = previousFilmShot(node.id, nodes, edges);
+  const picked = pickVideoFrame({
+    node,
+    workshop,
+    attachedImages: attachedSources,
+    edgeImages: edgeSources,
+    previousShot: previous,
+    videoMode,
+    extendFrom,
+  });
+  const notices: string[] = [];
+  if (hasVideoRef) notices.push(t('参考视频不能直接传给视频接口，已把抽帧画面分析写进提示词。'));
+  if (picked.note) notices.push(picked.note);
+  if (picked.kind === 'extend') {
+    return {
+      ok: true, kind: 'video', prompt, seconds, ratio, resolution,
+      extendFrom, notice: notices.join(' '),
+    };
+  }
+  if (picked.kind === 'previous-frame') {
+    return {
+      ok: true, kind: 'video', prompt, seconds, ratio, resolution,
+      frame: picked.frame, capturePreviousFrame: true, notice: notices.join(' '),
+    };
+  }
+  const frame = picked.kind === 'none' ? undefined : picked.frame;
   return {
     ok: true,
     kind: 'video',
@@ -491,28 +546,36 @@ export function planFilmGeneration(node: FilmNode, nodes: FilmNode[], edges: Fil
     ratio,
     resolution,
     frame,
-    notice: hasVideoRef
-      ? t('参考视频不能直接传给视频接口，已把抽帧画面分析写进提示词。')
-      : undefined,
+    notice: notices.length ? notices.join(' ') : undefined,
   };
 }
 
 /** 连进成片的分镜把整条片子和前面几段带上，后面一段才知道前面演了什么。 */
-export function filmStoryPrompt(node: FilmNode, nodes: FilmNode[], edges: FilmEdge[]): string {
-  const own = composeFilmPrompt(node, filmRefs(nodes, edges, node.id));
+export function filmStoryPrompt(node: FilmNode, nodes: FilmNode[], edges: FilmEdge[], workshop?: FilmWorkshop): string {
+  const own = composeFilmPrompt(node, filmRefs(nodes, edges, node.id), workshop);
   const film = filmFedBy(node.id, nodes, edges);
   if (!film) return own;
   const shots = filmRefs(nodes, edges, film.id).filter(ref => ref.node.kind === 'video');
   const index = shots.findIndex(ref => ref.node.id === node.id);
   const earlier = shots.slice(Math.max(0, index - 3), Math.max(0, index))
-    .map(ref => asText(ref.node.prompt.trim(), 120))
+    .map(ref => asText(ref.node.prompt.trim() || ref.node.dialogue?.trim() || '', 120))
     .filter(Boolean);
-  const idea = asText(film.content.trim(), 400);
+  const plot = asText((workshop?.script || workshop?.idea || film.content).trim(), 800);
   const lines: string[] = [];
-  if (idea) lines.push(t('整条片子：{idea}', { idea }));
+  if (plot) lines.push(t('整条片子：{idea}', { idea: plot }));
   if (earlier.length) lines.push(t('前面的分镜：{shots}', { shots: earlier.join(' / ') }));
   if (own) lines.push(own);
   return lines.join('\n');
+}
+
+/** 成片顺序里本镜的前一个视频分镜。 */
+export function previousFilmShot(nodeId: string, nodes: FilmNode[], edges: FilmEdge[]): FilmNode | undefined {
+  const film = filmFedBy(nodeId, nodes, edges);
+  if (!film) return undefined;
+  const shots = filmRefs(nodes, edges, film.id).filter(ref => ref.node.kind === 'video');
+  const index = shots.findIndex(ref => ref.node.id === nodeId);
+  if (index <= 0) return undefined;
+  return shots[index - 1]?.node;
 }
 
 /** 这段视频如果连进了成片，比例跟成片走，避免一段横屏被塞进竖屏成片。 */
@@ -691,6 +754,19 @@ export function importFilmGraph(raw: unknown): FilmGraph {
     const dramaAnalysis = asText(source.dramaAnalysis ?? meta.dramaAnalysis, FILM_LIMITS.drama);
     const analysis = asText(source.analysis ?? meta.analysis, FILM_LIMITS.shotAttachmentAnalysis);
     const attachments = readAttachments(source.attachments ?? meta.attachments);
+    const dialogue = asText(source.dialogue ?? meta.dialogue, FILM_LIMITS.text);
+    const soundNotes = asText(source.soundNotes ?? meta.soundNotes, FILM_LIMITS.craft);
+    const keyframeUrl = keptFilmMedia(source.keyframeUrl ?? meta.keyframeUrl);
+    const rawElementIds = source.elementIds ?? meta.elementIds;
+    const elementIds = Array.isArray(rawElementIds)
+      ? [...new Set(rawElementIds.filter((id: unknown): id is string => typeof id === 'string' && !!id))].slice(0, 20)
+      : undefined;
+    const usePreviousFrame = source.usePreviousFrame === true || meta.usePreviousFrame === true
+      ? true
+      : (source.usePreviousFrame === false || meta.usePreviousFrame === false ? false : undefined);
+    const videoRemoteId = typeof (source.videoRemoteId ?? meta.videoRemoteId) === 'string'
+      ? asText(source.videoRemoteId ?? meta.videoRemoteId, 120)
+      : '';
     nodes.push({
       id,
       kind,
@@ -706,6 +782,12 @@ export function importFilmGraph(raw: unknown): FilmGraph {
       ...(dramaAnalysis ? { dramaAnalysis } : {}),
       ...(analysis ? { analysis } : {}),
       ...(attachments ? { attachments } : {}),
+      ...(dialogue ? { dialogue } : {}),
+      ...(soundNotes ? { soundNotes } : {}),
+      ...(elementIds?.length ? { elementIds } : {}),
+      ...(keyframeUrl ? { keyframeUrl } : {}),
+      ...(usePreviousFrame !== undefined ? { usePreviousFrame } : {}),
+      ...(videoRemoteId ? { videoRemoteId } : {}),
       ...(mediaUrl ? { mediaUrl } : {}),
       params: readParams(source.params ?? settings.params, kind),
     });
@@ -744,6 +826,15 @@ export function createFilmProject(title = ''): FilmCanvasProject {
     version: 1,
     nodes: [],
     edges: [],
+    workshop: {
+      idea: '',
+      script: '',
+      styleBible: { appearance: '', wardrobe: '', artStyle: '', palette: '' },
+      elements: [],
+      useContinuousShot: false,
+      usePreviousFrame: true,
+      includeSubtitles: true,
+    },
   };
 }
 
@@ -755,12 +846,21 @@ export function isFilmCanvas(value: unknown): value is FilmCanvasProject {
 
 /** 上次打开时中断的生成不会在服务端继续，打开后标成失败，让用户自己再跑。 */
 export function settleFilmProject(project: FilmCanvasProject): FilmCanvasProject {
-  if (!project.nodes.some(node => node.status === 'running')) return project;
+  const nodesRunning = project.nodes.some(node => node.status === 'running');
+  const musicPending = project.workshop?.musicStatus === 'pending';
+  if (!nodesRunning && !musicPending) return project;
   return {
     ...project,
     nodes: project.nodes.map(node => node.status === 'running'
       ? { ...node, status: 'failed', error: t('上次生成被中断，请重新生成。') }
       : node),
+    workshop: musicPending
+      ? {
+          ...project.workshop!,
+          musicStatus: 'failed',
+          musicError: t('上次生成被中断，请重新生成。'),
+        }
+      : project.workshop,
   };
 }
 
@@ -795,6 +895,12 @@ export function exportFilmGraph(graph: FilmGraph): { __canvas: 'da-ai-canvas'; v
         ...(node.dramaAnalysis ? { dramaAnalysis: node.dramaAnalysis } : {}),
         ...(node.analysis ? { analysis: node.analysis } : {}),
         ...(writeAttachments(node.attachments) ? { attachments: writeAttachments(node.attachments) } : {}),
+        ...(node.dialogue ? { dialogue: node.dialogue } : {}),
+        ...(node.soundNotes ? { soundNotes: node.soundNotes } : {}),
+        ...(node.elementIds?.length ? { elementIds: node.elementIds } : {}),
+        ...(node.keyframeUrl ? { keyframeUrl: node.keyframeUrl } : {}),
+        ...(node.usePreviousFrame !== undefined ? { usePreviousFrame: node.usePreviousFrame } : {}),
+        ...(node.videoRemoteId ? { videoRemoteId: node.videoRemoteId } : {}),
         ...(node.mediaUrl ? { mediaUrl: node.mediaUrl } : {}),
         settings: { params: node.params },
       },
@@ -805,7 +911,7 @@ export function exportFilmGraph(graph: FilmGraph): { __canvas: 'da-ai-canvas'; v
 
 /** 新建画布直接摆好两段分镜和成片。完整视频由多段拼成，不是一次生成。 */
 export function createStarterFilmProject(title = ''): FilmCanvasProject {
-  const project = createFilmProject(title || t('未命名画布'));
+  const project = createFilmProject(title || t('未命名短片'));
   const video = NODE_SIZE.video;
   const filmSize = NODE_SIZE.film;
   const first = createFilmNode('video', 72, 48);
@@ -841,11 +947,14 @@ export function duplicateFilmProject(project: FilmCanvasProject, title: string):
       ...node,
       params: { ...node.params },
       mediaBlob: undefined,
+      keyframeBlob: undefined,
       attachments: node.attachments?.map(item => ({ ...item, mediaBlob: undefined })),
+      elementIds: node.elementIds ? [...node.elementIds] : undefined,
       status: node.status === 'running' ? 'idle' : node.status,
       error: node.status === 'running' ? undefined : node.error,
     })),
     edges: project.edges.map(edge => ({ ...edge })),
+    workshop: serializeWorkshop(project.workshop),
   };
 }
 
