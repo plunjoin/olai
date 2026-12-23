@@ -4,7 +4,7 @@ import {
   type FilmNode,
 } from '../filmCanvas';
 import {
-  createWorkshopElement, emptyWorkshop, pickVideoFrame, serializeWorkshop, workshopPromptLines,
+  collectVideoFrameLayers, createWorkshopElement, emptyWorkshop, pickVideoFrame, serializeWorkshop, workshopPromptLines,
 } from '../filmWorkshop';
 
 function node(id: string, kind: FilmNode['kind'], extra: Partial<FilmNode> = {}): FilmNode {
@@ -85,6 +85,33 @@ describe('film workshop library', () => {
       videoMode: 'task',
     });
     expect(picked.kind).toBe('previous-frame');
+  });
+
+
+  it('collects keyframe, previous frame and character into layers for a reference sheet', () => {
+    const workshop = emptyWorkshop();
+    workshop.usePreviousFrame = true;
+    const character = createWorkshopElement('character', '阿雨');
+    character.referenceUrl = '/api/media/12345678-1234-1234-1234-123456789abc';
+    workshop.elements = [character];
+    const shot = node('s2', 'video', {
+      keyframeUrl: '/api/media/aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee',
+      elementIds: [character.id],
+      usePreviousFrame: true,
+      prompt: '下一镜',
+    });
+    const previous = node('s1', 'video', { mediaUrl: '/api/media/11111111-2222-3333-4444-555555555555' });
+    const collected = collectVideoFrameLayers({
+      node: shot,
+      workshop,
+      attachedImages: [],
+      edgeImages: [],
+      previousShot: previous,
+      videoMode: 'task',
+    });
+    expect(collected.extend).toBeFalsy();
+    expect(collected.layers.map(layer => layer.kind)).toEqual(['keyframe', 'previous-frame', 'element']);
+    expect(collected.note).toContain('拼图');
   });
 
   it('starter project keeps workshop defaults and previousFilmShot order', () => {

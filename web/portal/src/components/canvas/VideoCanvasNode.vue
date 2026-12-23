@@ -224,7 +224,7 @@
         </div>
         <p v-if="keyframeRunning" class="video-film-note" role="status">{{ t('关键帧生成中…') }}</p>
         <p v-else-if="data.keyframeStatus === 'failed' && data.keyframeError" class="canvas-error" role="status">{{ data.keyframeError }}</p>
-        <p class="video-film-note">{{ t('关键帧优先作为视频参考图；没有关键帧时可用上一镜末帧或角色参考图。') }}</p>
+        <p class="video-film-note">{{ t('关键帧、上一镜末帧与角色参考图会合成一张参考拼图再传给视频；顺序见生成时的说明。') }}</p>
       </div>
       <label class="video-prev-frame nodrag nopan">
         <input type="checkbox" :checked="data.usePreviousFrame !== false" @change="setPreviousFrame($event)" />

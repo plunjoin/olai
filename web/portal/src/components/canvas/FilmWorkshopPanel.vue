@@ -143,7 +143,7 @@
             <button type="button" @click="clearRef(selected.id)">{{ t('移除') }}</button>
           </div>
           <button v-else type="button" @click="pickRef(selected.id)">{{ t('上传参考图') }}</button>
-          <p class="film-workshop-hint">{{ t('生成视频时若本镜没有关键帧/上一镜末帧，会优先用角色参考图；否则只写入提示词。视频只能带 1 张参考图。') }}</p>
+          <p class="film-workshop-hint">{{ t('生成视频时会把关键帧、上一镜末帧、角色参考图等合成一张参考拼图再上传（接口仍只能带 1 张图）。优先级：关键帧 → 上一镜末帧 → 角色/元素参考 → 挂载图。') }}</p>
         </div>
       </div>
     </section>

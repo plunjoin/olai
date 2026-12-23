@@ -41,7 +41,7 @@ export interface FilmWorkshop {
   elements?: WorkshopElement[];
   /** 连续长镜头：按成片顺序生成时用上一镜的 remote id 做 extend_from（仅 task 模式）。 */
   useContinuousShot?: boolean;
-  /** 上一镜末帧作本镜参考图（在只能传一张参考图时与关键帧/角色参考图择一）。 */
+  /** 上一镜末帧作本镜参考图（与关键帧/角色参考一并合成到一张参考拼图）。 */
   usePreviousFrame?: boolean;
   musicUrl?: string;
   musicBlob?: Blob;
@@ -248,13 +248,23 @@ export function shotDialogueLines(node: FilmNode): string[] {
 }
 
 /**
- * 视频接口只能收 1 张参考图。按优先级择一：
+ * 视频接口只能收 1 张参考图。多来源时按优先级收集后合成一张参考拼图：
  * 1. 本镜关键帧
  * 2. 连续模式且上一镜有 remote id 时不用图（走 extend_from）
  * 3. 上一镜末帧（usePreviousFrame）
- * 4. 挂接角色/服装的参考图
+ * 4. 挂接角色/服装的参考图（可多张，最多 3）
  * 5. 分镜挂载参考图或连线图片
  */
+export type FrameLayerKind = 'keyframe' | 'previous-frame' | 'element' | 'attachment';
+
+export type FrameLayer = {
+  kind: FrameLayerKind;
+  frame: FilmMediaSource;
+  label: string;
+  /** 上一镜视频需抽末帧再入拼图。 */
+  captureLastFrame?: boolean;
+};
+
 export type FramePick =
   | { kind: 'keyframe'; frame: FilmMediaSource; note: string }
   | { kind: 'previous-frame'; frame: FilmMediaSource; note: string }
@@ -263,6 +273,72 @@ export type FramePick =
   | { kind: 'extend'; note: string }
   | { kind: 'none'; note?: string };
 
+const MAX_ELEMENT_REF_LAYERS = 3;
+
+export function collectVideoFrameLayers(options: {
+  node: FilmNode;
+  workshop?: FilmWorkshop;
+  attachedImages: FilmMediaSource[];
+  edgeImages: FilmMediaSource[];
+  previousShot?: FilmNode | null;
+  videoMode: 'chat' | 'task';
+  extendFrom?: string;
+}): { extend?: boolean; layers: FrameLayer[]; note: string } {
+  const { node, workshop, attachedImages, edgeImages, previousShot, videoMode, extendFrom } = options;
+  if (extendFrom && videoMode === 'task') {
+    return { extend: true, layers: [], note: t('连续长镜头：沿用上一镜视频任务，不再另传参考图。') };
+  }
+  const layers: FrameLayer[] = [];
+  if (node.keyframeUrl || node.keyframeBlob) {
+    layers.push({
+      kind: 'keyframe',
+      frame: { mediaUrl: node.keyframeUrl, mediaBlob: node.keyframeBlob, title: t('关键帧') },
+      label: t('关键帧'),
+    });
+  }
+  const usePrev = node.usePreviousFrame === false
+    ? false
+    : (node.usePreviousFrame === true || workshop?.usePreviousFrame !== false);
+  if (usePrev && previousShot && (previousShot.mediaUrl || previousShot.mediaBlob)) {
+    layers.push({
+      kind: 'previous-frame',
+      frame: { mediaUrl: previousShot.mediaUrl, mediaBlob: previousShot.mediaBlob, title: previousShot.title || t('上一镜') },
+      label: t('上一镜末帧'),
+      captureLastFrame: true,
+    });
+  }
+  const linked = shotElements(workshop, node.elementIds).filter(el => el.referenceUrl || el.referenceBlob);
+  for (const el of linked.slice(0, MAX_ELEMENT_REF_LAYERS)) {
+    layers.push({
+      kind: 'element',
+      frame: { mediaUrl: el.referenceUrl, mediaBlob: el.referenceBlob, title: el.name },
+      label: el.name || t('角色参考'),
+    });
+  }
+  for (const item of attachedImages) {
+    if (!item.mediaUrl && !item.mediaBlob) continue;
+    layers.push({ kind: 'attachment', frame: item, label: item.title || t('挂载参考图') });
+  }
+  for (const item of edgeImages) {
+    if (!item.mediaUrl && !item.mediaBlob) continue;
+    layers.push({ kind: 'attachment', frame: item, label: item.title || t('连线参考图') });
+  }
+  if (layers.length === 0) return { layers: [], note: '' };
+  if (layers.length === 1) {
+    const only = layers[0];
+    if (only.kind === 'keyframe') return { layers, note: t('本镜使用关键帧作为参考图。') };
+    if (only.kind === 'previous-frame') return { layers, note: t('本镜使用上一镜末帧作参考。') };
+    if (only.kind === 'element') return { layers, note: t('本镜使用角色/元素参考图。') };
+    return { layers, note: t('本镜使用挂载参考图。') };
+  }
+  const order = layers.map(layer => layer.label).join(' → ');
+  return {
+    layers,
+    note: t('本镜把多张参考合成一张拼图再传给视频（顺序：{order}）。', { order }),
+  };
+}
+
+/** 兼容旧测试：返回拼图层的第一项（或 extend）。新逻辑请用 collectVideoFrameLayers。 */
 export function pickVideoFrame(options: {
   node: FilmNode;
   workshop?: FilmWorkshop;
@@ -272,40 +348,67 @@ export function pickVideoFrame(options: {
   videoMode: 'chat' | 'task';
   extendFrom?: string;
 }): FramePick {
-  const { node, workshop, attachedImages, edgeImages, previousShot, videoMode, extendFrom } = options;
-  if (extendFrom && videoMode === 'task') {
-    return { kind: 'extend', note: t('连续长镜头：沿用上一镜视频任务，不再另传参考图。') };
+  const collected = collectVideoFrameLayers(options);
+  if (collected.extend) return { kind: 'extend', note: collected.note };
+  const first = collected.layers[0];
+  if (!first) return { kind: 'none' };
+  if (first.kind === 'keyframe') return { kind: 'keyframe', frame: first.frame, note: collected.note };
+  if (first.kind === 'previous-frame') return { kind: 'previous-frame', frame: first.frame, note: collected.note };
+  if (first.kind === 'element') return { kind: 'element', frame: first.frame, note: collected.note };
+  return { kind: 'attachment', frame: first.frame, note: collected.note };
+}
+
+/** 把多张参考图拼成一张 JPEG，供只能收 1 张参考图的视频接口使用。 */
+export async function composeReferenceSheet(
+  layers: Array<{ blob: Blob; label: string }>,
+  signal?: AbortSignal,
+): Promise<Blob> {
+  if (typeof document === 'undefined') throw new Error(t('参考拼图需要浏览器环境。'));
+  if (!layers.length) throw new Error(t('没有可合成的参考图。'));
+  if (layers.length === 1) return layers[0].blob;
+  if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+  const bitmaps = await Promise.all(layers.map(async layer => {
+    if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+    const bitmap = await createImageBitmap(layer.blob);
+    return { bitmap, label: layer.label };
+  }));
+  try {
+    const cols = Math.min(2, bitmaps.length);
+    const rows = Math.ceil(bitmaps.length / cols);
+    const cell = 768;
+    const labelH = 56;
+    const canvas = document.createElement('canvas');
+    canvas.width = cols * cell;
+    canvas.height = rows * (cell + labelH);
+    const ctx = canvas.getContext('2d');
+    if (!ctx) throw new Error(t('无法创建参考拼图画布。'));
+    ctx.fillStyle = '#0f1115';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    bitmaps.forEach((item, index) => {
+      const col = index % cols;
+      const row = Math.floor(index / cols);
+      const x = col * cell;
+      const y = row * (cell + labelH);
+      const { bitmap } = item;
+      const scale = Math.min(cell / bitmap.width, cell / bitmap.height);
+      const w = Math.max(1, Math.round(bitmap.width * scale));
+      const h = Math.max(1, Math.round(bitmap.height * scale));
+      const dx = x + Math.round((cell - w) / 2);
+      const dy = y + Math.round((cell - h) / 2);
+      ctx.fillStyle = '#1a1d24';
+      ctx.fillRect(x, y, cell, cell);
+      ctx.drawImage(bitmap, dx, dy, w, h);
+      ctx.fillStyle = '#f4f4f5';
+      ctx.font = '600 28px system-ui, sans-serif';
+      ctx.fillText(item.label.slice(0, 24), x + 16, y + cell + 38, cell - 32);
+    });
+    const blob = await new Promise<Blob>((resolve, reject) => {
+      canvas.toBlob(value => (value ? resolve(value) : reject(new Error(t('参考拼图编码失败。')))), 'image/jpeg', 0.92);
+    });
+    return blob;
+  } finally {
+    for (const item of bitmaps) item.bitmap.close();
   }
-  if (node.keyframeUrl || node.keyframeBlob) {
-    return {
-      kind: 'keyframe',
-      frame: { mediaUrl: node.keyframeUrl, mediaBlob: node.keyframeBlob, title: t('关键帧') },
-      note: t('本镜使用关键帧作为参考图（视频只能带 1 张参考图）。'),
-    };
-  }
-  const wantPrev = node.usePreviousFrame || workshop?.usePreviousFrame;
-  if (wantPrev && previousShot && (previousShot.mediaUrl || previousShot.mediaBlob)) {
-    return {
-      kind: 'previous-frame',
-      frame: { mediaUrl: previousShot.mediaUrl, mediaBlob: previousShot.mediaBlob, title: previousShot.title || t('上一镜') },
-      note: t('本镜使用上一镜末帧作参考（视频只能带 1 张参考图；角色参考图已写入提示词）。'),
-    };
-  }
-  const linked = shotElements(workshop, node.elementIds).filter(el => el.referenceUrl || el.referenceBlob);
-  if (linked[0]) {
-    return {
-      kind: 'element',
-      frame: { mediaUrl: linked[0].referenceUrl, mediaBlob: linked[0].referenceBlob, title: linked[0].name },
-      note: t('本镜使用角色/元素参考图（视频只能带 1 张参考图）。'),
-    };
-  }
-  if (attachedImages[0]) {
-    return { kind: 'attachment', frame: attachedImages[0], note: t('本镜使用挂载参考图。') };
-  }
-  if (edgeImages[0]) {
-    return { kind: 'attachment', frame: edgeImages[0], note: t('本镜使用连线参考图。') };
-  }
-  return { kind: 'none' };
 }
 
 /** 从视频 Blob 抽最后一帧成 JPEG，供下一镜作参考图。 */

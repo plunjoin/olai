@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   FILM_LIMITS, assignFilmBoard, composeFilmPrompt, connectFilm, createFilmProject, createStarterFilmProject, exportFilmGraph,
-  filmCraftLines, filmHeldReason, filmReferenceMotionNotes, filmRefs, filmShotsToGenerate, filmStoryPrompt, importFilmGraph, planFilmAssembly, planFilmGeneration, removeFilmNode, reorderFilmShot, settleFilmProject, shotReadyForGeneration, vacantFilmPosition,
+  filmCraftLines, filmHeldReason, filmReferenceMotionNotes, filmRefs, filmShotsToGenerate, filmStoryPrompt, importFilmGraph, planFilmAssembly, planFilmGeneration, removeFilmNode, reorderFilmShot, settleFilmProject, shotReadyForGeneration, vacantFilmPosition, filmNodeStackHeight, filmShotsNeedReflow, reflowFilmShotStack,
   type FilmNode,
 } from '../filmCanvas';
 
@@ -259,6 +259,24 @@ describe('film assembly plan', () => {
     expect(prompt).toContain('女孩撑伞走过');
     expect(prompt).toContain('她捡起信封');
     expect(filmStoryPrompt(first, [film, first, second], edges)).not.toContain('她捡起信封');
+  });
+
+
+  it('reflows overlapping shot cards into a vertical stack', () => {
+    const first = { id: 'a', x: 72, y: 48, height: 400, kind: 'video' as const };
+    const second = { id: 'b', x: 72, y: 100, height: 400, kind: 'video' as const };
+    expect(filmShotsNeedReflow([
+      { x: first.x, y: first.y, height: first.height },
+      { x: second.x, y: second.y, height: second.height },
+    ])).toBe(true);
+    const moved = reflowFilmShotStack('film', [first, second, { id: 'film', x: 400, y: 48, height: 900, kind: 'film' }], [
+      { id: 'e1', from: 'a', to: 'film' },
+      { id: 'e2', from: 'b', to: 'film' },
+    ]);
+    expect(moved).not.toBeNull();
+    expect(moved![0]).toEqual({ id: 'a', x: 72, y: 48 });
+    expect(moved![1].y).toBeGreaterThanOrEqual(48 + filmNodeStackHeight(first) );
+    expect(FILM_LIMITS.boardShots).toBeGreaterThanOrEqual(36);
   });
 
   it('opens a new canvas as two shots already connected to a film', () => {
