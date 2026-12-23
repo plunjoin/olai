@@ -251,3 +251,42 @@
 @media (max-width: 960px) {
   .video-workshop-layout { flex-direction: column; }
 }
+
+.video-canvas .video-film-actions { flex-wrap: wrap; align-items: center; }
+.video-canvas .video-film-actions button {
+  flex: 1 1 auto;
+  min-width: max-content;
+  white-space: nowrap;
+  padding-inline: 12px;
+}
+.video-canvas .video-film-subtitles {
+  flex: 1 1 100%;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-size: 12px;
+  line-height: 1.4;
+}
+.video-canvas .video-node-attachments-head { flex-wrap: wrap; }
+.video-canvas .video-node-attachments-head .canvas-row {
+  flex: 1 1 auto;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  margin-top: 0;
+  min-width: 0;
+}
+.video-canvas .video-node-attachments-head .canvas-row button,
+.video-canvas .video-node-keyframe .canvas-row button {
+  flex: none;
+  white-space: nowrap;
+  padding-inline: 10px;
+}
+
+.video-canvas .video-film-board-actions { flex-wrap: wrap; }
+.video-canvas .video-film-board-actions button {
+  flex: 1 1 auto;
+  min-width: max-content;
+  white-space: nowrap;
+  padding-inline: 10px;
+}

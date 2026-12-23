@@ -97,7 +97,7 @@
         />
       </div>
       <p v-if="selectedModel" class="video-film-note">{{ modelPriceLabel(selectedModel) }}</p>
-      <div class="canvas-row nodrag nopan">
+      <div class="canvas-row video-film-board-actions nodrag nopan">
         <button type="button" :disabled="busy || !canBoard" @click="emit('board', id)">{{ t('拆成这些分镜') }}</button>
         <button type="button" :disabled="busy || !hasScript" @click="emit('shotList', id)">{{ t('按脚本生成分镜清单') }}</button>
       </div>
@@ -366,7 +366,7 @@
     <p v-if="notice" class="video-node-notice" role="status">{{ notice }}</p>
     <p v-if="data.error && !blockReason" class="canvas-error" role="status">{{ data.error }}</p>
 
-    <div class="canvas-row nodrag nopan">
+    <div class="canvas-row nodrag nopan" :class="{ 'video-film-actions': data.kind === 'film' }">
       <template v-if="data.kind === 'film'">
         <button v-if="!running && pendingCount && !blockReason" type="button" class="canvas-primary" :disabled="uploading" @click="emit('assemble', id)">
           <Play :size="15" />{{ t('先生成分镜，再合成') }}
