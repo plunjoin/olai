@@ -238,8 +238,10 @@ function reorderShot(filmId: string, shotId: string, direction: -1 | 1) {
   if (!next) return;
   // setEdges rebuilds every edge at once and Vue Flow drops the ones it already rendered.
   // Remove and add so the new order survives.
-  removeEdges(current.filter((edge, index) => edge.from !== next[index].from || edge.to !== next[index].to).map(edge => edge.id));
-  addEdges(next.filter((edge, index) => edge.from !== current[index].from || edge.to !== current[index].to).map(edge => ({ id: edge.id, source: edge.from, target: edge.to })));
+  // 只删掉再追加被交换的两条边时，它们会被放到数组末尾，前面的分镜顺序就乱了。
+  // 全部移除后按目标顺序重新加入，边的先后才和 next 一致。
+  removeEdges(current.map(edge => edge.id));
+  addEdges(next.map(edge => ({ id: edge.id, source: edge.from, target: edge.to })));
   const film = nodes.value.find(item => item.id === filmId)?.data as FilmNode | undefined;
   if (film?.kind === 'film') {
     film.mediaBlob = undefined;
@@ -421,8 +423,12 @@ function removeAttachment(nodeId: string, attachmentId: string) {
   node.attachments = node.attachments.filter(item => item.id !== attachmentId);
 }
 function chooseLibrary(id: string) { libraryNode.value = id; }
-function pickLibrary(asset: Asset) { const node = nodes.value.find(n => n.id === libraryNode.value)?.data as FilmNode | undefined; if (node && asset.url) { node.mediaUrl = asset.url; node.status = 'idle'; } libraryNode.value = ''; }
-async function attachMedia(event: Event) { const file = (event.target as HTMLInputElement).files?.[0]; (event.target as HTMLInputElement).value = ''; const target = attachTarget.value; attachTarget.value = null; if (target) { const node = nodes.value.find(n => n.id === target.nodeId)?.data as FilmNode | undefined; if (!file || !node) return; if (shotAttachments(node).length >= FILM_LIMITS.shotAttachments) { notify(t('分镜参考最多 {max} 个，当前有 {count} 个。', { max: FILM_LIMITS.shotAttachments, count: shotAttachments(node).length })); return; } const isImage = file.type.startsWith('image/'); const isVideo = file.type.startsWith('video/'); if (target.kind === 'image' && !isImage) { notify(t('请选择图片文件。')); return; } if (target.kind === 'video' && !isVideo) { notify(t('请选择视频文件。')); return; } try { const item: FilmShotAttachment = { id: newFilmAttachmentId(), kind: target.kind, mediaBlob: file }; item.mediaUrl = await uploadMedia(file, `${active.value.id}-${node.id}-${item.id}`, account.value.user?.id || null); registerStoredBlob(file, item.mediaUrl); node.attachments = [...shotAttachments(node), item]; } catch (e) { notify(e instanceof Error ? e.message : t('媒体上传失败')); } return; } const id = uploadingId.value; uploadingId.value = ''; const node = nodes.value.find(n => n.id === id)?.data as FilmNode | undefined; if (!file || !node) return; try { const blob = file; node.mediaBlob = blob; node.mediaUrl = await uploadMedia(blob, `${active.value.id}-${id}-media`, account.value.user?.id || null); registerStoredBlob(blob, node.mediaUrl); } catch (e) { notify(e instanceof Error ? e.message : t('媒体上传失败')); } }
+/** 用户换上了新的媒体：这一段按完成处理，清掉之前的失败或「上次生成被中断」提示。 */
+function markMediaReplaced(node: FilmNode) { node.status = 'success'; node.error = ''; }
+function pickLibrary(asset: Asset) { const node = nodes.value.find(n => n.id === libraryNode.value)?.data as FilmNode | undefined; if (node && asset.url) { node.mediaUrl = asset.url; markMediaReplaced(node); } libraryNode.value = ''; }
+async function attachMedia(event: Event) { const file = (event.target as HTMLInputElement).files?.[0]; (event.target as HTMLInputElement).value = ''; const target = attachTarget.value; attachTarget.value = null; if (target) { const node = nodes.value.find(n => n.id === target.nodeId)?.data as FilmNode | undefined; if (!file || !node) return; if (shotAttachments(node).length >= FILM_LIMITS.shotAttachments) { notify(t('分镜参考最多 {max} 个，当前有 {count} 个。', { max: FILM_LIMITS.shotAttachments, count: shotAttachments(node).length })); return; } const isImage = file.type.startsWith('image/'); const isVideo = file.type.startsWith('video/'); if (target.kind === 'image' && !isImage) { notify(t('请选择图片文件。')); return; } if (target.kind === 'video' && !isVideo) { notify(t('请选择视频文件。')); return; } try { const item: FilmShotAttachment = { id: newFilmAttachmentId(), kind: target.kind, mediaBlob: file }; item.mediaUrl = await uploadMedia(file, `${active.value.id}-${node.id}-${item.id}`, account.value.user?.id || null); registerStoredBlob(file, item.mediaUrl); node.attachments = [...shotAttachments(node), item]; } catch (e) { notify(e instanceof Error ? e.message : t('媒体上传失败')); } return; } const id = uploadingId.value; uploadingId.value = ''; const node = nodes.value.find(n => n.id === id)?.data as FilmNode | undefined; if (!file || !node) return; try { const blob = file; node.mediaBlob = blob;
+    // 文件已在内存里。保存到媒体存储失败（503）时视频仍然可用，也要清掉旧的失败或中断提示。
+    markMediaReplaced(node); node.mediaUrl = await uploadMedia(blob, `${active.value.id}-${id}-media`, account.value.user?.id || null); registerStoredBlob(blob, node.mediaUrl); } catch (e) { notify(e instanceof Error ? e.message : t('媒体上传失败')); } }
 async function loadBlob(node: FilmNode, signal: AbortSignal) {
   if (node.mediaBlob instanceof Blob) return node.mediaBlob;
   if (!node.mediaUrl) throw new Error(t('分镜 {index}「{title}」还没有视频。', { index: '', title: node.title }));
