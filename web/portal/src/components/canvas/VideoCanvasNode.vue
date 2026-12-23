@@ -47,7 +47,6 @@
         <video :src="displayUrl" controls playsinline class="video-node-player" />
         <div class="canvas-row">
           <button type="button" :disabled="busy" @click="emit('upload', id)">{{ t('替换视频') }}</button>
-          <button type="button" :disabled="busy" @click="emit('duplicate', id)">{{ t('复制分镜') }}</button>
           <button type="button" :title="t('下载')" :aria-label="t('下载')" @click="emit('download', id)">
             <Download :size="15" />
           </button>
@@ -98,10 +97,11 @@
         />
       </div>
       <p v-if="selectedModel" class="video-film-note">{{ modelPriceLabel(selectedModel) }}</p>
-      <div class="canvas-row nodrag nopan">
-        <button type="button" :disabled="busy || !data.content.trim()" @click="emit('board', id)">{{ t('拆成这些分镜') }}</button>
+      <div class="canvas-row video-film-board-actions nodrag nopan">
+        <button type="button" :disabled="busy || !canBoard" @click="emit('board', id)">{{ t('拆成这些分镜') }}</button>
+        <button type="button" :disabled="busy || !hasScript" @click="emit('shotList', id)">{{ t('按脚本生成分镜清单') }}</button>
       </div>
-      <p class="video-film-note">{{ t('按顺序拼成一段。用箭头调整先后。') }}</p>
+      <p class="video-film-note">{{ t('按顺序拼成一段。顺序和裁切也在下方时间轴调整。') }}</p>
       <ol v-if="shots.length" class="video-film-shots nodrag nopan">
         <li v-for="shot in shots" :key="shot.node.id">
           <strong>{{ t('分镜 {index}', { index: shot.index }) }}</strong>
@@ -177,6 +177,59 @@
           @blur="emit('editing', false)"
         />
       </label>
+      <label class="video-node-field nodrag nopan nowheel">
+        <span>{{ t('对白 / 旁白') }}</span>
+        <textarea
+          v-model="data.dialogue"
+          rows="2"
+          maxlength="8000"
+          :placeholder="t('这个镜头中说的话…')"
+          @focus="emit('editing', true)"
+          @blur="emit('editing', false)"
+        />
+      </label>
+      <label class="video-node-field nodrag nopan nowheel">
+        <span>{{ t('音效备注') }}</span>
+        <input
+          v-model="data.soundNotes"
+          maxlength="200"
+          :placeholder="t('雨声、脚步声…')"
+          @focus="emit('editing', true)"
+          @blur="emit('editing', false)"
+        />
+      </label>
+      <div class="video-node-elements nodrag nopan">
+        <div class="video-node-attachments-head">
+          <span>{{ t('挂到本镜') }}</span>
+        </div>
+        <p v-if="!workshopElements.length" class="video-film-note">{{ t('先在左侧创作管理里添加角色 / 元素 / 道具 / 服装 / 剧情。') }}</p>
+        <div v-else class="video-element-chips">
+          <label v-for="el in workshopElements" :key="el.id" class="video-element-chip">
+            <input type="checkbox" :checked="isElementLinked(el.id)" @change="toggleElement(el.id, $event)" />
+            <span>{{ el.name || el.kind }}</span>
+          </label>
+        </div>
+      </div>
+      <div class="video-node-keyframe nodrag nopan">
+        <div class="video-node-attachments-head">
+          <span>{{ t('关键帧') }}</span>
+          <div class="canvas-row">
+            <button type="button" :disabled="busy || keyframeRunning" @click="emit('generateKeyframe', id)">{{ data.keyframeUrl || data.keyframeBlob ? t('重新生成关键帧') : t('生成关键帧') }}</button>
+            <button type="button" :disabled="busy" @click="emit('uploadKeyframe', id)">{{ data.keyframeUrl || data.keyframeBlob ? t('替换关键帧') : t('上传关键帧') }}</button>
+            <button v-if="data.keyframeUrl || data.keyframeBlob" type="button" @click="clearKeyframe">{{ t('清除') }}</button>
+          </div>
+        </div>
+        <div v-if="keyframePreview" class="video-attachment-thumb">
+          <img :src="keyframePreview" alt="" />
+        </div>
+        <p v-if="keyframeRunning" class="video-film-note" role="status">{{ t('关键帧生成中…') }}</p>
+        <p v-else-if="data.keyframeStatus === 'failed' && data.keyframeError" class="canvas-error" role="status">{{ data.keyframeError }}</p>
+        <p class="video-film-note">{{ t('关键帧、上一镜末帧与角色参考图会合成一张参考拼图再传给视频；顺序见生成时的说明。') }}</p>
+      </div>
+      <label class="video-prev-frame nodrag nopan">
+        <input type="checkbox" :checked="data.usePreviousFrame !== false" @change="setPreviousFrame($event)" />
+        <span>{{ t('用上一镜末帧作参考') }}</span>
+      </label>
       <div class="video-node-attachments nodrag nopan">
         <div class="video-node-attachments-head">
           <span>{{ t('本镜参考') }}</span>
@@ -249,6 +302,9 @@
       <div v-if="!displayUrl" class="canvas-row nodrag nopan">
         <button type="button" :disabled="busy" @click="emit('upload', id)"><Upload :size="14" />{{ t('上传视频') }}</button>
       </div>
+      <div class="canvas-row nodrag nopan">
+        <button type="button" :disabled="busy" @click="emit('duplicate', id)">{{ t('复制分镜') }}</button>
+      </div>
       <p v-if="fedFilm" class="video-film-note">{{ t('比例跟成片 {ratio}', { ratio: fedFilm.params.ratio === '16:9' ? '16:9' : '9:16' }) }}</p>
       <div v-else class="canvas-parameter nodrag nopan" role="group" :aria-label="t('比例')">
         <span>{{ t('比例') }}</span>
@@ -310,15 +366,11 @@
     <p v-if="notice" class="video-node-notice" role="status">{{ notice }}</p>
     <p v-if="data.error && !blockReason" class="canvas-error" role="status">{{ data.error }}</p>
 
-    <div class="canvas-row nodrag nopan">
+    <div class="canvas-row nodrag nopan" :class="{ 'video-film-actions': data.kind === 'film' }">
       <template v-if="data.kind === 'film'">
-        <button v-if="!running && pendingCount && !blockReason" type="button" class="canvas-primary" :disabled="uploading" @click="emit('assemble', id)">
-          <Play :size="15" />{{ t('先生成分镜，再合成') }}
-        </button>
-        <button v-else-if="!running" type="button" class="canvas-primary" :disabled="uploading || !assemblyReady" @click="emit('assemble', id)">
-          <Clapperboard :size="15" />{{ t('合成成片') }}
-        </button>
-        <button v-else type="button" class="video-cancel-btn" @click="emit('cancel', id)">
+        <button v-if="!running && failedCount" type="button" :disabled="uploading" @click="emit('retryFailed', id)">{{ t('重新生成失败的分镜') }} ({{ failedCount }})</button>
+        <p v-if="!running && !failedCount" class="video-film-note">{{ t('分镜视频齐了会在时间轴尾部自动合并成片。') }}</p>
+        <button v-if="running" type="button" class="video-cancel-btn" @click="emit('cancel', id)">
           <LoaderCircle :size="15" class="spin" />{{ t('取消生成') }}
         </button>
       </template>
@@ -382,11 +434,12 @@ import {
   type FilmAssemblyShot, type FilmNode, type FilmRef, type FilmShotAttachment, type FilmVideoMode,
 } from '../../lib/filmCanvas';
 import { modelPriceLabel } from '../../lib/modelPrices';
+import type { WorkshopElement } from '../../lib/filmWorkshop';
 import type { PublicModel } from '../../lib/types';
 import { promptAction } from '../../composables/dialog';
 import { t, tIn } from '../../lib/i18n';
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   id: string;
   data: FilmNode;
   incoming: FilmRef[];
@@ -397,7 +450,12 @@ const props = defineProps<{
   uploading?: boolean;
   notice?: string;
   videoModels?: PublicModel[];
-}>();
+  workshopElements?: WorkshopElement[];
+  includeSubtitles?: boolean;
+  hasScript?: boolean;
+  canBoard?: boolean;
+  keyframeRunning?: boolean;
+}>(), { workshopElements: () => [], includeSubtitles: true, hasScript: false, canBoard: false, keyframeRunning: false });
 
 const emit = defineEmits<{
   editing: [active: boolean];
@@ -406,6 +464,11 @@ const emit = defineEmits<{
   library: [nodeId: string];
   attachRef: [nodeId: string, kind: 'image' | 'video'];
   removeAttachment: [nodeId: string, attachmentId: string];
+  uploadKeyframe: [nodeId: string];
+  generateKeyframe: [nodeId: string];
+  shotList: [nodeId: string];
+  retryFailed: [nodeId: string];
+  toggleSubtitles: [enabled: boolean];
   download: [nodeId: string];
   duplicate: [nodeId: string];
   run: [nodeId: string];
@@ -414,6 +477,7 @@ const emit = defineEmits<{
   board: [nodeId: string];
   reorder: [nodeId: string, direction: -1 | 1];
   cancel: [nodeId: string];
+  exportSrt: [nodeId: string];
 }>();
 
 const running = computed(() => props.data.status === 'running');
@@ -446,6 +510,9 @@ const shots = computed<FilmAssemblyShot[]>(() => {
 });
 const videoModels = computed(() => (props.videoModels || []).filter(model => model.kind === 'video' && model.id));
 const selectedModel = computed(() => videoModels.value.find(model => model.id === props.data.params.modelId));
+const failedCount = computed(() => props.data.kind === 'film'
+  ? shots.value.filter(shot => shot.node.status === 'failed' && !shot.node.mediaUrl && !shot.node.mediaBlob).length
+  : 0);
 const pendingCount = computed(() => props.data.kind === 'film' ? filmShotsToGenerate(props.data, props.graphNodes, props.graphEdges).length : 0);
 const assemblyReady = computed(() => props.data.kind === 'film' && planFilmAssembly(props.data, props.graphNodes, props.graphEdges).ok);
 const totalSeconds = computed(() => shots.value.reduce((sum, shot) => sum + shot.duration, 0));
@@ -466,11 +533,34 @@ function shotMark(shot: FilmAssemblyShot) {
 }
 const fedFilm = computed(() => props.data.kind === 'video' ? filmFedBy(props.data.id, props.graphNodes, props.graphEdges) : undefined);
 const attachments = computed(() => shotAttachments(props.data));
+const workshopElements = computed(() => props.workshopElements || []);
+const keyframeObjectUrl = ref('');
+watch(() => props.data.keyframeBlob, blob => {
+  if (keyframeObjectUrl.value) URL.revokeObjectURL(keyframeObjectUrl.value);
+  keyframeObjectUrl.value = blob instanceof Blob ? URL.createObjectURL(blob) : '';
+}, { immediate: true });
+const keyframePreview = computed(() => keyframeObjectUrl.value || props.data.keyframeUrl || '');
+function isElementLinked(id: string) {
+  return !!props.data.elementIds?.includes(id);
+}
+function toggleElement(id: string, event: Event) {
+  const checked = (event.target as HTMLInputElement).checked;
+  const current = new Set(props.data.elementIds || []);
+  if (checked) current.add(id); else current.delete(id);
+  props.data.elementIds = [...current];
+}
+function clearKeyframe() {
+  props.data.keyframeUrl = undefined;
+  props.data.keyframeBlob = undefined;
+}
+function setPreviousFrame(event: Event) {
+  props.data.usePreviousFrame = (event.target as HTMLInputElement).checked;
+}
 const attachmentsFull = computed(() => attachments.value.length >= FILM_LIMITS.shotAttachments);
 const shotReady = computed(() => shotReadyForGeneration(props.data, props.incoming));
 const attachmentObjectUrls = new Map<string, string>();
 function attachmentUrl(item: FilmShotAttachment) {
-  if (item.mediaBlob) {
+  if (item.mediaBlob instanceof Blob) {
     const existing = attachmentObjectUrls.get(item.id);
     if (existing) return existing;
     const url = URL.createObjectURL(item.mediaBlob);
@@ -521,11 +611,12 @@ const runLabel = computed(() => {
 const blobUrl = ref('');
 watch(() => props.previewBlob, blob => {
   if (blobUrl.value) URL.revokeObjectURL(blobUrl.value);
-  blobUrl.value = blob ? URL.createObjectURL(blob) : '';
+  blobUrl.value = blob instanceof Blob ? URL.createObjectURL(blob) : '';
 }, { immediate: true });
 
 onBeforeUnmount(() => {
   if (blobUrl.value) URL.revokeObjectURL(blobUrl.value);
+  if (keyframeObjectUrl.value) URL.revokeObjectURL(keyframeObjectUrl.value);
   for (const url of attachmentObjectUrls.values()) URL.revokeObjectURL(url);
   attachmentObjectUrls.clear();
 });

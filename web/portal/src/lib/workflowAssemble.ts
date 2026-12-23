@@ -114,7 +114,7 @@ export async function assembleWorkflowVideo({ shots, musicBlob, includeSubtitles
 
   let music: HTMLAudioElement | null = null;
   let musicUrl = '';
-  if (musicBlob) {
+  if (musicBlob instanceof Blob) {
     musicUrl = URL.createObjectURL(musicBlob);
     music = new Audio(musicUrl);
     music.loop = true;

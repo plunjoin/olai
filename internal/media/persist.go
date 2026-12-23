@@ -187,6 +187,64 @@ func (m *Manager) PersistGeneratedJSON(ctx context.Context, value any, kind stri
 	return map[string]any{"data": data}, nil
 }
 
+// InlineGeneratedJSON downloads allowlisted remote media and returns it as
+// b64_json so browsers behind a strict CSP can use the bytes without fetching
+// the provider host or requiring object storage.
+func (m *Manager) InlineGeneratedJSON(ctx context.Context, value any, kind string) (map[string]any, error) {
+	outputs := ai.MediaOutputs(value, kind)
+	if len(outputs) == 0 || len(outputs) > 8 {
+		return nil, errors.New("invalid generated media")
+	}
+	data := []any{}
+	expected := kind + "/"
+	if kind == "music" {
+		expected = "audio/"
+	}
+	for _, output := range outputs {
+		var bytes []byte
+		mime := output.Mime
+		base64Data := output.Base64
+		if base64Data == "" && strings.HasPrefix(output.URL, "data:") {
+			decoded, decodedMime, ok := decodeDataURI(output.URL)
+			if !ok {
+				return nil, errors.New("invalid generated media")
+			}
+			bytes, mime = decoded, decodedMime
+			base64Data = "decoded"
+		}
+		if base64Data != "" && base64Data != "decoded" {
+			if !regexp.MustCompile(`^[A-Za-z0-9+/=\s]+$`).MatchString(base64Data) {
+				return nil, errors.New("invalid generated media")
+			}
+			decoded, err := base64.StdEncoding.DecodeString(strings.Join(strings.Fields(base64Data), ""))
+			if err != nil {
+				return nil, errors.New("invalid generated media")
+			}
+			bytes = decoded
+		} else if base64Data == "" && output.URL != "" {
+			remote, err := m.FetchAllowlistedMedia(ctx, output.URL)
+			if err != nil {
+				return nil, err
+			}
+			bytes, mime = remote.Bytes, remote.Mime
+		}
+		if len(bytes) == 0 {
+			return nil, errors.New("invalid generated media")
+		}
+		if kind == "music" {
+			bytes, mime = normalizeAudioBytes(bytes, mime)
+		}
+		if !strings.HasPrefix(strings.ToLower(mime), expected) {
+			return nil, errors.New("invalid generated media type")
+		}
+		data = append(data, map[string]any{
+			"b64_json":  base64.StdEncoding.EncodeToString(bytes),
+			"mime_type": mime,
+		})
+	}
+	return map[string]any{"data": data}, nil
+}
+
 func (m *Manager) persistGeneratedCover(ctx context.Context, output ai.MediaOutput, attachmentID string, identity Identity) (string, error) {
 	var bytes []byte
 	mime := output.CoverMime

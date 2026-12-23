@@ -37,6 +37,19 @@ var blockedPrefixes = []netip.Prefix{
 
 var publicV6 = netip.MustParsePrefix("2000::/3")
 
+// egressTunnelPrefix is the CGNAT/benchmarking range some runtimes use as fake
+// DNS answers for an egress tunnel. Allowlisted media hosts may resolve here;
+// blocking it makes ImportRemoteMedia fail even though the tunnel can reach them.
+var egressTunnelPrefix = netip.MustParsePrefix("198.18.0.0/15")
+
+func allowlistedMediaIP(ip netip.Addr) bool {
+	ip = ip.Unmap()
+	if PublicMediaIP(ip) {
+		return true
+	}
+	return egressTunnelPrefix.Contains(ip)
+}
+
 func PublicMediaIP(ip netip.Addr) bool {
 	ip = ip.Unmap()
 	if !ip.IsValid() {
@@ -116,6 +129,19 @@ type downloadedMedia struct {
 	Mime  string
 }
 
+// defaultInlineMaxBytes caps downloads when object storage is off (no OSS max).
+const defaultInlineMaxBytes int64 = 64 << 20
+
+// FetchAllowlistedMedia downloads an allowlisted HTTPS URL without requiring
+// object storage. Used to inline generated music/images behind CSP when OSS is off.
+func (m *Manager) FetchAllowlistedMedia(ctx context.Context, source string) (*downloadedMedia, error) {
+	maxBytes := defaultInlineMaxBytes
+	if _, n, err := m.OSS.SettingsForMedia(); err == nil && n > 0 {
+		maxBytes = n
+	}
+	return m.downloadAllowlisted(ctx, source, maxBytes)
+}
+
 // ImportRemoteMedia fetches an allowlisted HTTPS URL, pins a validated public
 // DNS answer to the connection, revalidates every redirect and never forwards
 // cookies or provider credentials.
@@ -124,6 +150,10 @@ func (m *Manager) ImportRemoteMedia(ctx context.Context, source string) (*downlo
 	if err != nil {
 		return nil, unavailable()
 	}
+	return m.downloadAllowlisted(ctx, source, maxBytes)
+}
+
+func (m *Manager) downloadAllowlisted(ctx context.Context, source string, maxBytes int64) (*downloadedMedia, error) {
 	current := source
 	for redirects := 0; redirects <= 3; redirects++ {
 		parsed, err := m.allowedImportURL(current)
@@ -137,7 +167,7 @@ func (m *Manager) ImportRemoteMedia(ctx context.Context, source string) (*downlo
 		var chosen netip.Addr
 		for _, address := range addresses {
 			ip, ok := netip.AddrFromSlice(address.IP)
-			if !ok || !PublicMediaIP(ip) {
+			if !ok || !allowlistedMediaIP(ip) {
 				return nil, errors.New("媒体来源地址不允许访问。")
 			}
 			if !chosen.IsValid() {
