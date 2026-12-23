@@ -101,7 +101,7 @@
         <button type="button" :disabled="busy || !canBoard" @click="emit('board', id)">{{ t('拆成这些分镜') }}</button>
         <button type="button" :disabled="busy || !hasScript" @click="emit('shotList', id)">{{ t('按脚本生成分镜清单') }}</button>
       </div>
-      <p class="video-film-note">{{ t('按顺序拼成一段。用箭头调整先后。') }}</p>
+      <p class="video-film-note">{{ t('按顺序拼成一段。顺序和裁切也在下方时间轴调整。') }}</p>
       <ol v-if="shots.length" class="video-film-shots nodrag nopan">
         <li v-for="shot in shots" :key="shot.node.id">
           <strong>{{ t('分镜 {index}', { index: shot.index }) }}</strong>
@@ -368,21 +368,9 @@
 
     <div class="canvas-row nodrag nopan" :class="{ 'video-film-actions': data.kind === 'film' }">
       <template v-if="data.kind === 'film'">
-        <button v-if="!running && pendingCount && !blockReason" type="button" class="canvas-primary" :disabled="uploading" @click="emit('assemble', id)">
-          <Play :size="15" />{{ t('先生成分镜，再合成') }}
-        </button>
-        <button v-else-if="!running" type="button" class="canvas-primary" :disabled="uploading || !assemblyReady" @click="emit('assemble', id)">
-          <Clapperboard :size="15" />{{ t('合成成片') }}
-        </button>
         <button v-if="!running && failedCount" type="button" :disabled="uploading" @click="emit('retryFailed', id)">{{ t('重新生成失败的分镜') }} ({{ failedCount }})</button>
-        <button v-if="!running" type="button" :disabled="uploading" @click="emit('exportSrt', id)">{{ t('导出 SRT 字幕') }}</button>
-      </template>
-      <template v-if="data.kind === 'film'">
-        <label v-if="!running" class="video-film-subtitles">
-          <input type="checkbox" :checked="includeSubtitles !== false" @change="emit('toggleSubtitles', ($event.target as HTMLInputElement).checked)" />
-          <span>{{ t('合成时烧入对白字幕') }}</span>
-        </label>
-        <button v-else type="button" class="video-cancel-btn" @click="emit('cancel', id)">
+        <p v-if="!running && !failedCount" class="video-film-note">{{ t('分镜视频齐了会在时间轴尾部自动合并成片。') }}</p>
+        <button v-if="running" type="button" class="video-cancel-btn" @click="emit('cancel', id)">
           <LoaderCircle :size="15" class="spin" />{{ t('取消生成') }}
         </button>
       </template>

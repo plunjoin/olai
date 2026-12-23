@@ -30,6 +30,7 @@
         :failed-keyframes="keyframeCounts.failed"
         :shot-count="keyframeCounts.total"
       />
+    <div class="video-workshop-main">
     <div class="canvas-stage" @dragover.prevent @drop.prevent="drop">
       <div class="canvas-palette" role="toolbar" :aria-label="t('添加节点')">
         <button v-for="tool in tools" :key="tool.kind" :draggable="true" @dragstart="drag($event, tool.kind)" @click="add(tool.kind)"><component :is="tool.icon" :size="19" />{{ tool.label }}</button>
@@ -39,7 +40,7 @@
         <template #node-image="{ id, data }"><VideoCanvasNode :id="id" :data="data" :incoming="refs(id)" :graph-nodes="graphNodes()" :graph-edges="graphEdges()" :video-mode="videoMode" :preview-blob="data.mediaBlob" :uploading="uploadingId === id" @upload="chooseUpload" @library="chooseLibrary" @download="downloadNode" @run="runNode" @cancel="cancelNode" @disconnect="disconnect(id, $event)" /></template>
         <template #node-video="{ id, data }"><VideoCanvasNode :id="id" :data="data" :incoming="refs(id)" :graph-nodes="graphNodes()" :graph-edges="graphEdges()" :video-mode="shotMode(data)" :preview-blob="data.mediaBlob" :uploading="uploadingId === id" :workshop-elements="active.workshop?.elements || []" @upload="chooseUpload" @attach-ref="chooseAttachRef" @remove-attachment="removeAttachment" @upload-keyframe="chooseKeyframe" @generate-keyframe="generateShotKeyframe" :keyframe-running="keyframeRunningIds.includes(id)" @download="downloadNode" @duplicate="duplicateNode" @run="runNode" @cancel="cancelNode" @disconnect="disconnect(id, $event)" @export-srt="exportShotSRT" /></template>
         <template #node-text="{ id, data }"><VideoCanvasNode :id="id" :data="data" :incoming="refs(id)" :graph-nodes="graphNodes()" :graph-edges="graphEdges()" :video-mode="videoMode" @run="runNode" @cancel="cancelNode" @disconnect="disconnect(id, $event)" /></template>
-        <template #node-film="{ id, data }"><VideoCanvasNode :id="id" :data="data" :incoming="refs(id)" :graph-nodes="graphNodes()" :graph-edges="graphEdges()" :video-mode="videoMode" :video-models="videoModels" :preview-blob="data.mediaBlob" :notice="data.status === 'running' ? progress : ''" :include-subtitles="active.workshop?.includeSubtitles !== false" @download="downloadNode" @assemble="assembleFilm" @add-shot="addShot" @board="boardFilm" @reorder="(shotId, direction) => reorderShot(id, shotId, direction)" @cancel="cancelNode" @disconnect="disconnect(id, $event)" @export-srt="exportFilmSRT" @shot-list="generateWorkshopShotList" @retry-failed="retryFailedShots" @toggle-subtitles="toggleFilmSubtitles" :has-script="!!active.workshop?.script?.trim()" :can-board="!!(data.content.trim() || active.workshop?.script?.trim() || active.workshop?.idea?.trim())" /></template>
+        <template #node-film="{ id, data }"><VideoCanvasNode :id="id" :data="data" :incoming="refs(id)" :graph-nodes="graphNodes()" :graph-edges="graphEdges()" :video-mode="videoMode" :video-models="videoModels" :preview-blob="data.mediaBlob" :notice="data.status === 'running' ? progress : ''" @download="downloadNode" @add-shot="addShot" @board="boardFilm" @reorder="(shotId, direction) => { reorderShot(id, shotId, direction); scheduleAutoAssemble(id); }" @cancel="cancelNode" @disconnect="(fromId) => { disconnect(id, fromId); scheduleAutoAssemble(id); }" @shot-list="generateWorkshopShotList" @retry-failed="retryFailedShots" :has-script="!!active.workshop?.script?.trim()" :can-board="!!(data.content.trim() || active.workshop?.script?.trim() || active.workshop?.idea?.trim())" /></template>
         <Controls :show-interactive="false" :show-zoom="false" :show-fit-view="false" position="bottom-left">
           <ControlButton :aria-label="t('缩小画布')" :disabled="viewport.zoom <= 0.2" @click="zoomOut()"><Minus :size="17" /></ControlButton>
           <ControlButton class="canvas-scale" :aria-label="t('恢复原始比例')" @click="zoomTo(1)">{{ Math.round(viewport.zoom * 100) }}%</ControlButton>
@@ -50,8 +51,25 @@
       </VueFlow>
       <div v-if="activeLegacy" class="video-legacy-panel"><p>{{ t('这是旧版短片项目。') }}</p><button class="canvas-primary" @click="closeLegacy">{{ t('返回短片工坊') }}</button><VideoWorkflow @exit="closeLegacy" /></div>
     </div>
+    <FilmTimeline
+      v-if="loaded && !activeLegacy && activeFilm"
+      :film="activeFilm"
+      :nodes="graphNodes()"
+      :edges="graphEdges()"
+      :busy="busy"
+      :include-subtitles="active.workshop?.includeSubtitles !== false"
+      :progress="activeFilm.status === 'running' ? progress : ''"
+      :target-seconds="activeFilm.params.targetSeconds ?? 16"
+      @reorder="(shotId, direction) => reorderShot(activeFilm.id, shotId, direction)"
+      @remove="removeTimelineShot"
+      @trim="onTimelineTrim"
+      @dialogue="onTimelineDialogue"
+      @toggle-subtitles="toggleFilmSubtitles"
+      @export-srt="exportFilmSRT(activeFilm.id)"
+    />
     </div>
-    <footer>{{ t('在成片上添加分镜，用箭头调整顺序。按 Delete 删除。挂到分镜的角色与风格会写入提示词。') }}</footer>
+    </div>
+    <footer>{{ t('分镜视频齐了会在下方时间轴自动合并成片。可调顺序、入出点和字幕。按 Delete 删除。') }}</footer>
     <VideoCanvasProjects v-if="projectMenu" :active="active" :projects="projects" :legacy-projects="legacyProjects" @close="projectMenu = false" @action="projectAction" @open-legacy="openLegacy" />
     <CanvasLibrary v-if="libraryNode" @pick="pickLibrary" @close="libraryNode = ''" />
   </section>
@@ -66,7 +84,7 @@ import { Background } from '@vue-flow/background';
 import { ChevronDown, Clapperboard, FolderOpen, Image as ImageIcon, Minus, Plus, Redo2, Scan, Trash2, Type, Undo2, Video as VideoIcon } from 'lucide-vue-next';
 import { t } from '../lib/i18n';
 import { useVideoCanvasStore } from '../lib/videoCanvasStore';
-import { FILM_LIMITS, assignFilmBoard, canConnectFilm, createFilmNode, filmFedBy, filmHeldReason, filmNodeStackHeight, filmRefs, filmShotsToGenerate, newFilmAttachmentId, newFilmEdgeId, nextFilmShotAnchor, planFilmAssembly, planFilmGeneration, previousFilmShot, reflowFilmShotStack, removeFilmNode, reorderFilmShot, shotAttachments, vacantFilmPosition, type FilmBoardShot, type FilmNodeKind, type FilmNode, type FilmShotAttachment } from '../lib/filmCanvas';
+import { FILM_LIMITS, assignFilmBoard, canConnectFilm, createFilmNode, filmFedBy, filmHeldReason, filmNodeStackHeight, filmRefs, filmShotSpan, filmShotsToGenerate, newFilmAttachmentId, newFilmEdgeId, nextFilmShotAnchor, planFilmAssembly, planFilmGeneration, previousFilmShot, reflowFilmShotStack, removeFilmNode, reorderFilmShot, shotAttachments, vacantFilmPosition, type FilmBoardShot, type FilmNodeKind, type FilmNode, type FilmShotAttachment } from '../lib/filmCanvas';
 import { analyzeReferenceVideo } from '../lib/filmRefAnalyze';
 import { base64Blob, generateAudio, generateImage, generateVideo, mediaOutputs, publicServiceError, request, safeMediaURL, videoContent } from '../lib/api';
 import { pollTaskVideo } from '../lib/videoTask';
@@ -83,6 +101,7 @@ import { downloadBlob, notify } from '../composables/ui';
 import VideoCanvasNode from './canvas/VideoCanvasNode.vue';
 import VideoCanvasProjects from './canvas/VideoCanvasProjects.vue';
 import FilmWorkshopPanel from './canvas/FilmWorkshopPanel.vue';
+import FilmTimeline from './canvas/FilmTimeline.vue';
 import VideoWorkflow from './VideoWorkflow.vue';
 import CanvasLibrary from './canvas/CanvasLibrary.vue';
 import type { Asset } from '../lib/types';
@@ -221,6 +240,13 @@ function reorderShot(filmId: string, shotId: string, direction: -1 | 1) {
   // Remove and add so the new order survives.
   removeEdges(current.filter((edge, index) => edge.from !== next[index].from || edge.to !== next[index].to).map(edge => edge.id));
   addEdges(next.filter((edge, index) => edge.from !== current[index].from || edge.to !== current[index].to).map(edge => ({ id: edge.id, source: edge.from, target: edge.to })));
+  const film = nodes.value.find(item => item.id === filmId)?.data as FilmNode | undefined;
+  if (film?.kind === 'film') {
+    film.mediaBlob = undefined;
+    film.mediaUrl = undefined;
+    (film as FilmNode & { assembleSignature?: string }).assembleSignature = '';
+  }
+  scheduleAutoAssemble(filmId);
 }
 function addShot(filmId: string) {
   if (busy.value) return;
@@ -510,51 +536,54 @@ async function runNode(id: string) {
     if (running.value === controller) running.value = null;
   }
 }
-async function assembleFilm(id: string) {
+
+const activeFilm = computed(() => {
+  const film = graphNodes().find(node => node.kind === 'film');
+  return film || null;
+});
+
+let autoAssembleTimer: ReturnType<typeof setTimeout> | undefined;
+let autoAssembleToken = 0;
+
+function scheduleAutoAssemble(filmId?: string) {
+  const id = filmId || activeFilm.value?.id;
+  if (!id) return;
+  if (autoAssembleTimer) clearTimeout(autoAssembleTimer);
+  autoAssembleTimer = setTimeout(() => { void maybeAutoAssemble(id); }, 450);
+}
+
+async function maybeAutoAssemble(filmId: string) {
+  if (busy.value) return;
+  const film = nodes.value.find(item => item.id === filmId)?.data as FilmNode | undefined;
+  if (!film || film.kind !== 'film') return;
+  const plan = planFilmAssembly(film, graphNodes(), graphEdges());
+  if (!plan.ok) return;
+  const signature = plan.shots.map(shot => {
+    const span = filmShotSpan(shot.node);
+    return [shot.node.id, span.start, span.length, shot.node.dialogue || '', workshopOf(active.value).includeSubtitles !== false ? 1 : 0].join(':');
+  }).join('|');
+  if (film.mediaBlob && (film as FilmNode & { assembleSignature?: string }).assembleSignature === signature && film.status === 'success') {
+    return;
+  }
+  await assembleReadyFilm(filmId, signature);
+}
+
+async function assembleReadyFilm(id: string, signature?: string) {
   const film = nodes.value.find(item => item.id === id)?.data as FilmNode | undefined;
   if (!film || film.kind !== 'film' || busy.value) return;
-  const held = filmHeldReason(film, graphNodes(), graphEdges());
-  if (held) { film.error = held; return; }
-  const pending = filmShotsToGenerate(film, graphNodes(), graphEdges());
-  if (pending.length) {
-    const model = videoModels.value.find(item => item.id === film.params.modelId);
-    const accepted = await confirmAction(
-      t('先生成分镜，再合成'),
-      t('将按顺序提交 {count} 次视频生成，已有视频的分镜不会重做。', { count: pending.length }) + (model ? t('使用模型 {name}。', { name: `${model.name}（${modelPriceLabel(model)}）` }) : ''),
-      t('开始生成'),
-      false,
-    );
-    if (!accepted) return;
+  const assembly = planFilmAssembly(film, graphNodes(), graphEdges());
+  if (!assembly.ok) {
+    film.error = assembly.reason;
+    return;
   }
+  const token = ++autoAssembleToken;
   const controller = new AbortController();
   running.value = controller;
   film.status = 'running';
   film.error = '';
-  progress.value = '';
+  progress.value = t('正在合并 {count} 段分镜…', { count: assembly.shots.length });
   beginRun();
   try {
-    const shotNumber = new Map(filmRefs(graphNodes(), graphEdges(), film.id).filter(ref => ref.node.kind === 'video').map((ref, index) => [ref.node.id, index + 1]));
-    const ordered = filmRefs(graphNodes(), graphEdges(), film.id).filter(ref => ref.node.kind === 'video').map(ref => ref.node);
-    const continuous = !!active.value.workshop?.useContinuousShot && videoMode.value === 'task';
-    let extendFrom: string | undefined;
-    for (const shot of ordered) {
-      if (!pending.some(item => item.id === shot.id)) {
-        if (continuous && shot.videoRemoteId) extendFrom = shot.videoRemoteId;
-        continue;
-      }
-      shot.status = 'running';
-      shot.error = '';
-      try {
-        await executeNode(shot, controller.signal, continuous ? extendFrom : undefined);
-        if (continuous && shot.videoRemoteId) extendFrom = shot.videoRemoteId;
-      } catch (error) {
-        shot.status = 'failed';
-        shot.error = error instanceof Error ? error.message : t('生成失败');
-        throw new Error(t('分镜 {index}「{title}」生成失败：{reason}', { index: shotNumber.get(shot.id) ?? 1, title: shot.title, reason: shot.error }));
-      }
-    }
-    const assembly = planFilmAssembly(film, graphNodes(), graphEdges());
-    if (!assembly.ok) throw new Error(assembly.reason);
     const shots = [];
     for (const shot of assembly.shots) {
       shots.push({
@@ -585,12 +614,14 @@ async function assembleFilm(id: string) {
       signal: controller.signal,
       onProgress: message => { progress.value = message; },
     });
+    if (token !== autoAssembleToken) return;
     film.mediaBlob = blob;
     film.mediaUrl = await uploadMedia(blob, `${active.value.id}-${film.id}-film`, account.value.user?.id || null);
     registerStoredBlob(blob, film.mediaUrl);
+    (film as FilmNode & { assembleSignature?: string }).assembleSignature = signature || '';
     film.status = 'success';
   } catch (error) {
-    if (!controller.signal.aborted) {
+    if (!controller.signal.aborted && token === autoAssembleToken) {
       film.status = 'failed';
       film.error = error instanceof Error ? error.message : t('生成失败');
     }
@@ -600,6 +631,44 @@ async function assembleFilm(id: string) {
     if (running.value === controller) running.value = null;
   }
 }
+
+function removeTimelineShot(shotId: string) {
+  const film = activeFilm.value;
+  if (!film || busy.value) return;
+  disconnect(film.id, shotId);
+  film.mediaBlob = undefined;
+  film.mediaUrl = undefined;
+  (film as FilmNode & { assembleSignature?: string }).assembleSignature = '';
+  scheduleAutoAssemble(film.id);
+}
+
+function onTimelineTrim(shotId: string, trimIn: number, trimOut: number) {
+  if (busy.value) return;
+  const node = nodes.value.find(item => item.id === shotId)?.data as FilmNode | undefined;
+  if (!node || node.kind !== 'video') return;
+  node.params = { ...node.params, trimIn, trimOut };
+  const film = filmFedBy(shotId, graphNodes(), graphEdges());
+  if (film) {
+    film.mediaBlob = undefined;
+    film.mediaUrl = undefined;
+    (film as FilmNode & { assembleSignature?: string }).assembleSignature = '';
+    scheduleAutoAssemble(film.id);
+  }
+}
+
+function onTimelineDialogue(shotId: string, dialogue: string) {
+  const node = nodes.value.find(item => item.id === shotId)?.data as FilmNode | undefined;
+  if (!node || node.kind !== 'video') return;
+  node.dialogue = dialogue;
+  const film = filmFedBy(shotId, graphNodes(), graphEdges());
+  if (film) {
+    film.mediaBlob = undefined;
+    film.mediaUrl = undefined;
+    (film as FilmNode & { assembleSignature?: string }).assembleSignature = '';
+    scheduleAutoAssemble(film.id);
+  }
+}
+
 function cancelNode() {
   running.value?.abort();
   running.value = null;
@@ -1114,11 +1183,19 @@ async function retryFailedShots(filmId: string) {
   } finally {
     endRun();
     if (running.value === controller) running.value = null;
+    scheduleAutoAssemble(filmId);
   }
 }
 
 function toggleFilmSubtitles(enabled: boolean) {
   patchWorkshop({ ...workshopOf(active.value), includeSubtitles: enabled });
+  const film = activeFilm.value;
+  if (film) {
+    film.mediaBlob = undefined;
+    film.mediaUrl = undefined;
+    (film as FilmNode & { assembleSignature?: string }).assembleSignature = '';
+    scheduleAutoAssemble(film.id);
+  }
 }
 
 function exportFilmSRT(filmId: string) {
@@ -1126,15 +1203,19 @@ function exportFilmSRT(filmId: string) {
   if (!film || film.kind !== 'film') return;
   const shots = filmRefs(graphNodes(), graphEdges(), film.id)
     .filter(ref => ref.node.kind === 'video')
-    .map((ref, index) => ({
-      id: ref.node.id,
-      number: index + 1,
-      duration: ref.node.params.duration ?? 4,
-      framing: ref.node.framing || '',
-      cameraMovement: ref.node.cameraMovement || '',
-      sceneDescription: ref.node.prompt || ref.node.title,
-      dialogue: ref.node.dialogue || '',
-    }));
+    .map((ref, index) => {
+      const hasMedia = !!(ref.node.mediaUrl || ref.node.mediaBlob);
+      const span = filmShotSpan(ref.node);
+      return {
+        id: ref.node.id,
+        number: index + 1,
+        duration: hasMedia ? span.length : (ref.node.params.duration ?? 4),
+        framing: ref.node.framing || '',
+        cameraMovement: ref.node.cameraMovement || '',
+        sceneDescription: ref.node.prompt || ref.node.title,
+        dialogue: ref.node.dialogue || '',
+      };
+    });
   if (!shots.some(shot => shot.dialogue?.trim())) {
     notify(t('还没有对白可导出。先在分镜里填写对白 / 旁白。'));
     return;
@@ -1142,6 +1223,24 @@ function exportFilmSRT(filmId: string) {
   exportWorkflowSRT(shots, active.value.title || t('短片工坊'));
 }
 function exportShotSRT() { /* reserved */ }
+
+
+watch(
+  () => {
+    const film = activeFilm.value;
+    if (!film || busy.value) return '';
+    const plan = planFilmAssembly(film, graphNodes(), graphEdges());
+    if (!plan.ok) return '';
+    return plan.shots.map(shot => {
+      const span = filmShotSpan(shot.node);
+      return [shot.node.id, !!(shot.node.mediaUrl || shot.node.mediaBlob), span.start, span.length, shot.node.dialogue || ''].join(':');
+    }).join('|') + '|' + (workshopOf(active.value).includeSubtitles !== false ? '1' : '0');
+  },
+  (signature, previous) => {
+    if (!signature || signature === previous) return;
+    scheduleAutoAssemble();
+  },
+);
 
 function onKey(event: KeyboardEvent) { if (event.key === 'Delete' && !busy.value) removeSelected(); }
 onMounted(() => window.addEventListener('keydown', onKey)); onBeforeUnmount(() => { window.removeEventListener('keydown', onKey); running.value?.abort(); });
