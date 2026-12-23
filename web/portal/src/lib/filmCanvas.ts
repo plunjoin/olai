@@ -119,6 +119,9 @@ export interface FilmNode {
   usePreviousFrame?: boolean;
   /** task 模式下连续长镜头的上一镜视频任务 id。 */
   videoRemoteId?: string;
+  /** 关键帧生成状态，失败时可单独或批量重新生成。 */
+  keyframeStatus?: 'pending' | 'completed' | 'failed';
+  keyframeError?: string;
   mediaUrl?: string;
   /** 本次打开页面里的文件。保存时上传，不写进记录。 */
   mediaBlob?: Blob;
@@ -764,6 +767,9 @@ export function importFilmGraph(raw: unknown): FilmGraph {
     const usePreviousFrame = source.usePreviousFrame === true || meta.usePreviousFrame === true
       ? true
       : (source.usePreviousFrame === false || meta.usePreviousFrame === false ? false : undefined);
+    const keyframeStatusRaw = source.keyframeStatus ?? meta.keyframeStatus;
+    const keyframeStatus = keyframeStatusRaw === 'completed' || keyframeStatusRaw === 'failed' ? keyframeStatusRaw : undefined;
+    const keyframeError = keyframeStatus === 'failed' ? asText(source.keyframeError ?? meta.keyframeError, 500) : '';
     const videoRemoteId = typeof (source.videoRemoteId ?? meta.videoRemoteId) === 'string'
       ? asText(source.videoRemoteId ?? meta.videoRemoteId, 120)
       : '';
@@ -788,6 +794,8 @@ export function importFilmGraph(raw: unknown): FilmGraph {
       ...(keyframeUrl ? { keyframeUrl } : {}),
       ...(usePreviousFrame !== undefined ? { usePreviousFrame } : {}),
       ...(videoRemoteId ? { videoRemoteId } : {}),
+      ...(keyframeStatus ? { keyframeStatus } : {}),
+      ...(keyframeError ? { keyframeError } : {}),
       ...(mediaUrl ? { mediaUrl } : {}),
       params: readParams(source.params ?? settings.params, kind),
     });
@@ -901,6 +909,8 @@ export function exportFilmGraph(graph: FilmGraph): { __canvas: 'da-ai-canvas'; v
         ...(node.keyframeUrl ? { keyframeUrl: node.keyframeUrl } : {}),
         ...(node.usePreviousFrame !== undefined ? { usePreviousFrame: node.usePreviousFrame } : {}),
         ...(node.videoRemoteId ? { videoRemoteId: node.videoRemoteId } : {}),
+        ...(node.keyframeStatus === 'completed' || node.keyframeStatus === 'failed' ? { keyframeStatus: node.keyframeStatus } : {}),
+        ...(node.keyframeStatus === 'failed' && node.keyframeError ? { keyframeError: node.keyframeError } : {}),
         ...(node.mediaUrl ? { mediaUrl: node.mediaUrl } : {}),
         settings: { params: node.params },
       },
@@ -1032,6 +1042,14 @@ export function snapshotFilmGraph(flowNodes: Node<FilmNode>[], flowEdges: Edge[]
         ...(data.dramaAnalysis?.trim() ? { dramaAnalysis: asText(data.dramaAnalysis, FILM_LIMITS.drama) } : {}),
         ...(data.analysis?.trim() ? { analysis: asText(data.analysis, FILM_LIMITS.shotAttachmentAnalysis) } : {}),
         ...(writeAttachments(data.attachments) ? { attachments: writeAttachments(data.attachments) } : {}),
+        ...(data.dialogue?.trim() ? { dialogue: asText(data.dialogue, FILM_LIMITS.text) } : {}),
+        ...(data.soundNotes?.trim() ? { soundNotes: asText(data.soundNotes, FILM_LIMITS.craft) } : {}),
+        ...(data.elementIds?.length ? { elementIds: [...new Set(data.elementIds.filter(id => typeof id === 'string' && id))] } : {}),
+        ...(keptFilmMedia(data.keyframeUrl) ? { keyframeUrl: keptFilmMedia(data.keyframeUrl) } : {}),
+        ...(data.usePreviousFrame !== undefined ? { usePreviousFrame: !!data.usePreviousFrame } : {}),
+        ...(typeof data.videoRemoteId === 'string' && data.videoRemoteId ? { videoRemoteId: asText(data.videoRemoteId, 120) } : {}),
+        ...(data.keyframeStatus === 'completed' || data.keyframeStatus === 'failed' ? { keyframeStatus: data.keyframeStatus } : {}),
+        ...(data.keyframeStatus === 'failed' && data.keyframeError ? { keyframeError: asText(data.keyframeError, 500) } : {}),
         ...(mediaUrl ? { mediaUrl } : {}),
         ...(data.status && data.status !== 'idle' ? { status: data.status } : {}),
         ...(data.error ? { error: asText(data.error, 500) } : {}),

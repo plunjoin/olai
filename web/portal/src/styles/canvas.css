@@ -240,7 +240,8 @@
 .video-canvas .video-attachment-analysis { font-size: 11px; color: var(--text-secondary); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .video-canvas .video-attachment-meta input { width: 100%; box-sizing: border-box; height: 32px; padding: 4px 8px; font: inherit; color: var(--text-primary); background: var(--bg-elevated); border: 1px solid var(--border-subtle); border-radius: 7px; }
 
-.video-workshop-layout { display: flex; min-height: 0; flex: 1; }
+.video-workshop-layout { display: flex; min-height: 0; flex: 1; align-items: stretch; }
+.video-workshop-layout .film-workshop-panel { flex: 0 0 auto; }
 .video-workshop-layout .canvas-stage { flex: 1; min-width: 0; }
 .video-canvas .video-element-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 8px; }
 .video-canvas .video-element-chip { display: inline-flex; align-items: center; gap: 4px; padding: 4px 8px; border-radius: 999px; background: var(--canvas-tint); font-size: 12px; }

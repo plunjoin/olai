@@ -1,4 +1,4 @@
-﻿<template>
+<template>
   <section class="commerce-canvas video-canvas" :aria-label="t('短片工坊')">
     <header class="workspace-toolbar canvas-header">
       <h1><button class="canvas-project" @click="projectMenu = true"><FolderOpen :size="18" /><span>{{ active.title }}</span><ChevronDown :size="16" /></button></h1>
@@ -16,6 +16,13 @@
         @generate-music="generateWorkshopMusic"
         @upload-music="uploadWorkshopMusic"
         @upload-element-ref="uploadElementRef"
+        @generate-script="generateWorkshopScript"
+        @generate-shots="generateWorkshopShotList()"
+        @generate-keyframes="generateWorkshopKeyframes"
+        :script-notice="scriptNotice"
+        :missing-keyframes="keyframeCounts.missing"
+        :failed-keyframes="keyframeCounts.failed"
+        :shot-count="keyframeCounts.total"
       />
     <div class="canvas-stage" @dragover.prevent @drop.prevent="drop">
       <div class="canvas-palette" role="toolbar" :aria-label="t('添加节点')">
@@ -24,9 +31,9 @@
       <VueFlow v-if="loaded" :nodes-draggable="!busy" :nodes-connectable="!busy" :connection-mode="ConnectionMode.Strict" :is-valid-connection="validConnection" :delete-key-code="null" fit-view-on-init @connect="connect" @nodes-initialized="onMeasured">
         <Background :gap="20" :size="1" pattern-color="#d6d5cf" />
         <template #node-image="{ id, data }"><VideoCanvasNode :id="id" :data="data" :incoming="refs(id)" :graph-nodes="graphNodes()" :graph-edges="graphEdges()" :video-mode="videoMode" :preview-blob="data.mediaBlob" :uploading="uploadingId === id" @upload="chooseUpload" @library="chooseLibrary" @download="downloadNode" @run="runNode" @cancel="cancelNode" @disconnect="disconnect(id, $event)" /></template>
-        <template #node-video="{ id, data }"><VideoCanvasNode :id="id" :data="data" :incoming="refs(id)" :graph-nodes="graphNodes()" :graph-edges="graphEdges()" :video-mode="shotMode(data)" :preview-blob="data.mediaBlob" :uploading="uploadingId === id" :workshop-elements="active.workshop?.elements || []" @upload="chooseUpload" @attach-ref="chooseAttachRef" @remove-attachment="removeAttachment" @upload-keyframe="chooseKeyframe" @download="downloadNode" @duplicate="duplicateNode" @run="runNode" @cancel="cancelNode" @disconnect="disconnect(id, $event)" @export-srt="exportShotSRT" /></template>
+        <template #node-video="{ id, data }"><VideoCanvasNode :id="id" :data="data" :incoming="refs(id)" :graph-nodes="graphNodes()" :graph-edges="graphEdges()" :video-mode="shotMode(data)" :preview-blob="data.mediaBlob" :uploading="uploadingId === id" :workshop-elements="active.workshop?.elements || []" @upload="chooseUpload" @attach-ref="chooseAttachRef" @remove-attachment="removeAttachment" @upload-keyframe="chooseKeyframe" @generate-keyframe="generateShotKeyframe" :keyframe-running="keyframeRunningIds.includes(id)" @download="downloadNode" @duplicate="duplicateNode" @run="runNode" @cancel="cancelNode" @disconnect="disconnect(id, $event)" @export-srt="exportShotSRT" /></template>
         <template #node-text="{ id, data }"><VideoCanvasNode :id="id" :data="data" :incoming="refs(id)" :graph-nodes="graphNodes()" :graph-edges="graphEdges()" :video-mode="videoMode" @run="runNode" @cancel="cancelNode" @disconnect="disconnect(id, $event)" /></template>
-        <template #node-film="{ id, data }"><VideoCanvasNode :id="id" :data="data" :incoming="refs(id)" :graph-nodes="graphNodes()" :graph-edges="graphEdges()" :video-mode="videoMode" :video-models="videoModels" :preview-blob="data.mediaBlob" :notice="data.status === 'running' ? progress : ''" :include-subtitles="active.workshop?.includeSubtitles !== false" @download="downloadNode" @assemble="assembleFilm" @add-shot="addShot" @board="boardFilm" @reorder="(shotId, direction) => reorderShot(id, shotId, direction)" @cancel="cancelNode" @disconnect="disconnect(id, $event)" @export-srt="exportFilmSRT" /></template>
+        <template #node-film="{ id, data }"><VideoCanvasNode :id="id" :data="data" :incoming="refs(id)" :graph-nodes="graphNodes()" :graph-edges="graphEdges()" :video-mode="videoMode" :video-models="videoModels" :preview-blob="data.mediaBlob" :notice="data.status === 'running' ? progress : ''" :include-subtitles="active.workshop?.includeSubtitles !== false" @download="downloadNode" @assemble="assembleFilm" @add-shot="addShot" @board="boardFilm" @reorder="(shotId, direction) => reorderShot(id, shotId, direction)" @cancel="cancelNode" @disconnect="disconnect(id, $event)" @export-srt="exportFilmSRT" @shot-list="generateWorkshopShotList" @retry-failed="retryFailedShots" @toggle-subtitles="toggleFilmSubtitles" :has-script="!!active.workshop?.script?.trim()" :can-board="!!(data.content.trim() || active.workshop?.script?.trim() || active.workshop?.idea?.trim())" /></template>
         <Controls :show-interactive="false" :show-zoom="false" :show-fit-view="false" position="bottom-left">
           <ControlButton :aria-label="t('缩小画布')" :disabled="viewport.zoom <= 0.2" @click="zoomOut()"><Minus :size="17" /></ControlButton>
           <ControlButton class="canvas-scale" :aria-label="t('恢复原始比例')" @click="zoomTo(1)">{{ Math.round(viewport.zoom * 100) }}%</ControlButton>
@@ -55,11 +62,14 @@ import { t } from '../lib/i18n';
 import { useVideoCanvasStore } from '../lib/videoCanvasStore';
 import { FILM_LIMITS, assignFilmBoard, canConnectFilm, createFilmNode, filmFedBy, filmHeldReason, filmRefs, filmShotsToGenerate, newFilmAttachmentId, newFilmEdgeId, planFilmAssembly, planFilmGeneration, previousFilmShot, removeFilmNode, reorderFilmShot, shotAttachments, vacantFilmPosition, type FilmBoardShot, type FilmNodeKind, type FilmNode, type FilmShotAttachment } from '../lib/filmCanvas';
 import { analyzeReferenceVideo } from '../lib/filmRefAnalyze';
-import { generateAudio, generateImage, generateVideo, mediaOutputs, request, videoContent } from '../lib/api';
+import { base64Blob, generateAudio, generateImage, generateVideo, mediaOutputs, publicServiceError, request, safeMediaURL, videoContent } from '../lib/api';
 import { pollTaskVideo } from '../lib/videoTask';
 import { uploadMedia, registerStoredBlob } from '../lib/mediaStorage';
 import { assembleWorkflowVideo, exportWorkflowSRT } from '../lib/workflowAssemble';
-import { captureVideoLastFrame, workshopOf, type FilmWorkshop } from '../lib/filmWorkshop';
+import {
+  captureVideoLastFrame, parseWorkshopScript, parseWorkshopShotList, workshopElementsForApi,
+  workshopOf, workshopShotPayload, workshopStyleForApi, type FilmWorkshop,
+} from '../lib/filmWorkshop';
 import { account, modelCatalog, status } from '../composables/studio';
 import { modelPriceLabel } from '../lib/modelPrices';
 import { confirmAction } from '../composables/dialog';
@@ -91,10 +101,22 @@ function shotMode(node: FilmNode) {
   return status.value.videoModeForModel?.[alias] || videoMode.value;
 }
 const projectMenu = ref(false); const libraryNode = ref(''); const uploadingId = ref(''); const attachTarget = ref<{ nodeId: string; kind: 'image' | 'video' } | null>(null); const keyframeTarget = ref(''); const mediaInput = ref<HTMLInputElement>(); const keyframeInput = ref<HTMLInputElement>(); const running = ref<AbortController | null>(null); const progress = ref('');
+const scriptNotice = ref('');
+const keyframeRunningIds = ref<string[]>([]);
 const tools = [{ kind: 'image' as const, icon: ImageIcon, label: t('图片') }, { kind: 'video' as const, icon: VideoIcon, label: t('视频') }, { kind: 'text' as const, icon: Type, label: t('文本') }, { kind: 'film' as const, icon: Clapperboard, label: t('成片') }];
 const busy = computed(() => !!running.value || !!uploadingId.value);
 function graphNodes() { return nodes.value.map(n => n.data as FilmNode); }
 function graphEdges() { return edges.value.map(e => ({ id: e.id, from: e.source, to: e.target })); }
+const keyframeCounts = computed(() => {
+  const shots = graphNodes().filter(node => node.kind === 'video');
+  let missing = 0;
+  let failed = 0;
+  for (const shot of shots) {
+    if (shot.keyframeStatus === 'failed') failed += 1;
+    else if (!shot.keyframeUrl && !shot.keyframeBlob) missing += 1;
+  }
+  return { total: shots.length, missing, failed };
+});
 function refs(id: string) { return filmRefs(graphNodes(), graphEdges(), id); }
 function soleFilm() {
   const films = nodes.value.map(node => node.data as FilmNode).filter(node => node.kind === 'film');
@@ -121,6 +143,19 @@ function duplicateNode(id: string) {
   data.title = t('{title} 副本', { title: source.title.slice(0, 90) });
   data.prompt = source.prompt;
   data.params = { ...source.params };
+  if (source.framing) data.framing = source.framing;
+  if (source.cameraMovement) data.cameraMovement = source.cameraMovement;
+  if (source.dramaAnalysis) data.dramaAnalysis = source.dramaAnalysis;
+  if (source.dialogue) data.dialogue = source.dialogue;
+  if (source.soundNotes) data.soundNotes = source.soundNotes;
+  if (source.elementIds?.length) data.elementIds = [...source.elementIds];
+  if (source.usePreviousFrame !== undefined) data.usePreviousFrame = source.usePreviousFrame;
+  if (source.keyframeUrl || source.keyframeBlob) {
+    data.keyframeUrl = source.keyframeUrl;
+    data.keyframeBlob = source.keyframeBlob;
+    data.keyframeStatus = source.keyframeStatus;
+  }
+  if (source.attachments?.length) data.attachments = source.attachments.map(item => ({ ...item, id: newFilmAttachmentId() }));
   const filmTargets = graphEdges().filter(edge => edge.from === source.id && graphNodes().some(node => node.id === edge.to && node.kind === 'film'));
   const film = filmTargets.length ? graphNodes().find(node => node.id === filmTargets[0].to) : undefined;
   if (film?.params.ratio === '16:9' || film?.params.ratio === '9:16') data.params.ratio = film.params.ratio;
@@ -483,19 +518,34 @@ function onWorkshopChange(workshop: FilmWorkshop) {
 async function generateWorkshopMusic() {
   if (busy.value) return;
   const workshop = workshopOf(active.value);
-  const idea = workshop.script?.trim() || workshop.idea?.trim() || active.value.title;
+  const script = workshop.script?.trim() || '';
+  const idea = script || workshop.idea?.trim() || active.value.title;
   if (!idea) { notify(t('先写一点剧情或创意，再生成配乐。')); return; }
+  const totalDuration = Math.max(
+    15,
+    graphNodes().filter(node => node.kind === 'video').reduce((sum, node) => sum + (node.params.duration ?? 4), 0),
+  );
   const controller = new AbortController();
   running.value = controller;
   beginRun();
   patchWorkshop({ ...workshop, musicStatus: 'pending', musicError: undefined });
   try {
-    const response = await generateAudio({ prompt: idea, duration: 30, signal: controller.signal });
-    const outputs = mediaOutputs(await response.json(), 'audio');
+    const response = await generateAudio({
+      prompt: '',
+      duration: totalDuration,
+      signal: controller.signal,
+      context: {
+        action: 'workflow-music',
+        script: script || idea,
+        styleBible: workshopStyleForApi(workshop),
+        duration: totalDuration,
+      },
+    });
+    const outputs = mediaOutputs(await response.json(), 'music');
     if (!outputs.length) throw new Error(t('未生成音乐'));
     const out = outputs[0];
     const blob = out.base64
-      ? new Blob([Uint8Array.from(atob(out.base64), c => c.charCodeAt(0))], { type: out.mime || 'audio/mpeg' })
+      ? base64Blob(out.base64, out.mime || 'audio/mpeg')
       : await fetch(out.url!, { signal: controller.signal }).then(r => r.blob());
     const musicUrl = await uploadMedia(blob, `${active.value.id}-music`, account.value.user?.id || null);
     registerStoredBlob(blob, musicUrl);
@@ -505,7 +555,7 @@ async function generateWorkshopMusic() {
       patchWorkshop({
         ...workshopOf(active.value),
         musicStatus: 'failed',
-        musicError: error instanceof Error ? error.message : t('生成失败'),
+        musicError: publicServiceError(error instanceof Error ? error.message : t('生成失败')),
       });
     }
   } finally {
@@ -554,6 +604,324 @@ async function attachKeyframe(event: Event) {
     notify(error instanceof Error ? error.message : t('媒体上传失败'));
   }
 }
+
+function ensureFilmNode(preferredId?: string): FilmNode {
+  if (preferredId) {
+    const hit = nodes.value.find(node => node.id === preferredId)?.data as FilmNode | undefined;
+    if (hit?.kind === 'film') return hit;
+  }
+  const existing = soleFilm() || graphNodes().find(node => node.kind === 'film');
+  if (existing) return existing;
+  const spot = vacantFilmPosition(nodes.value, undefined, 'film');
+  const data = createFilmNode('film', spot.x, spot.y);
+  data.title = t('成片');
+  flow.addNodes({ id: data.id, type: 'film', position: spot, data });
+  return data;
+}
+
+function filmShotNumber(shotId: string): number {
+  const film = soleFilm()
+    || graphNodes().find(node => node.kind === 'film' && graphEdges().some(edge => edge.from === shotId && edge.to === node.id));
+  if (!film) {
+    const videos = graphNodes().filter(node => node.kind === 'video');
+    const index = videos.findIndex(node => node.id === shotId);
+    return index >= 0 ? index + 1 : 1;
+  }
+  const ordered = filmRefs(graphNodes(), graphEdges(), film.id).filter(ref => ref.node.kind === 'video');
+  const index = ordered.findIndex(ref => ref.node.id === shotId);
+  return index >= 0 ? index + 1 : 1;
+}
+
+function shotAspectRatio(node: FilmNode): '16:9' | '9:16' {
+  if (node.params.ratio === '16:9' || node.params.ratio === '9:16') return node.params.ratio;
+  const film = graphEdges()
+    .filter(edge => edge.from === node.id)
+    .map(edge => graphNodes().find(item => item.id === edge.to && item.kind === 'film'))
+    .find((item): item is FilmNode => !!item);
+  return film?.params.ratio === '16:9' ? '16:9' : '9:16';
+}
+
+async function mediaOutputBlob(out: { url?: string; base64?: string; mime: string }, signal: AbortSignal): Promise<Blob> {
+  if (out.base64) return base64Blob(out.base64, out.mime || 'image/png');
+  if (!out.url) throw new Error(t('未生成关键帧图片'));
+  return fetch(out.url, { signal }).then(response => response.blob());
+}
+
+async function generateWorkshopScript() {
+  if (busy.value) return;
+  const workshop = workshopOf(active.value);
+  const idea = workshop.idea?.trim() || workshop.script?.trim();
+  if (!idea) { notify(t('先写一句话创意或剧情。')); return; }
+  const film = soleFilm() || graphNodes().find(node => node.kind === 'film');
+  const targetLength = film?.params.targetSeconds ?? 30;
+  const controller = new AbortController();
+  running.value = controller;
+  beginRun();
+  scriptNotice.value = t('编剧正在创作脚本和风格圣经...');
+  try {
+    const response = await request('chat/completions', {
+      method: 'POST',
+      signal: controller.signal,
+      body: JSON.stringify({
+        action: 'workflow-script',
+        idea,
+        targetLength,
+        elements: workshopElementsForApi(workshop.elements),
+      }),
+    });
+    const json = await response.json();
+    const content = json.choices?.[0]?.message?.content;
+    if (typeof content !== 'string' || !content.trim()) throw new Error(t('未收到编剧输出'));
+    const data = parseWorkshopScript(content);
+    patchWorkshop({
+      ...workshopOf(active.value),
+      script: data.script,
+      styleBible: data.styleBible,
+    });
+    if (data.title) rename(data.title);
+    scriptNotice.value = t('已生成脚本和风格圣经。可再按脚本生成分镜清单。');
+  } catch (error) {
+    if (!controller.signal.aborted) {
+      scriptNotice.value = '';
+      notify(publicServiceError(error instanceof Error ? error.message : t('生成失败')));
+    }
+  } finally {
+    endRun();
+    if (running.value === controller) running.value = null;
+  }
+}
+
+async function generateWorkshopShotList(filmId?: string) {
+  if (busy.value) return;
+  const workshop = workshopOf(active.value);
+  if (!workshop.script?.trim()) { notify(t('先写好或生成脚本，再拆分镜清单。')); return; }
+  const film = ensureFilmNode(typeof filmId === 'string' ? filmId : undefined);
+  const alias = film.params.modelId && videoModels.value.some(model => model.id === film.params.modelId) ? film.params.modelId : '';
+  const mode = alias ? (status.value.videoModeForModel?.[alias] || videoMode.value) : videoMode.value;
+  const bounds = mode === 'task' ? FILM_LIMITS.taskSeconds : FILM_LIMITS.chatSeconds;
+  const targetLength = film.params.targetSeconds ?? 30;
+  const controller = new AbortController();
+  running.value = controller;
+  beginRun();
+  scriptNotice.value = t('导演正在规划分镜...');
+  try {
+    const response = await request('chat/completions', {
+      method: 'POST',
+      signal: controller.signal,
+      body: JSON.stringify({
+        action: 'workflow-shots',
+        script: workshop.script,
+        styleBible: workshopStyleForApi(workshop),
+        targetLength,
+        elements: workshopElementsForApi(workshop.elements),
+      }),
+    });
+    const json = await response.json();
+    const content = json.choices?.[0]?.message?.content;
+    if (typeof content !== 'string' || !content.trim()) throw new Error(t('未收到导演输出'));
+    const shots = parseWorkshopShotList(content, workshop.elements, bounds);
+    const board = shots.map(shot => ({ prompt: shot.prompt, seconds: shot.seconds }));
+    const assignment = assignFilmBoard(film.id, graphNodes(), graphEdges(), board);
+    const overwrites = assignment.write.some(item => {
+      const shot = graphNodes().find(node => node.id === item.id);
+      return !!shot?.prompt.trim() && shot.prompt.trim() !== item.prompt;
+    });
+    if (overwrites) {
+      const accepted = await confirmAction(t('按脚本生成分镜清单'), t('会改掉还没有视频的分镜提示词、对白和挂接设定。'), t('继续生成'), false);
+      if (!accepted) { scriptNotice.value = ''; return; }
+    }
+    const ratio = film.params.ratio === '16:9' ? '16:9' : '9:16';
+    for (let index = 0; index < assignment.write.length; index += 1) {
+      const item = assignment.write[index];
+      const meta = shots[index];
+      const shot = graphNodes().find(node => node.id === item.id);
+      if (!shot || !meta) continue;
+      shot.prompt = item.prompt;
+      shot.params = { ...shot.params, duration: item.seconds, ratio };
+      shot.framing = meta.framing;
+      shot.cameraMovement = meta.cameraMovement;
+      shot.dialogue = meta.dialogue || undefined;
+      shot.soundNotes = meta.soundNotes || undefined;
+      shot.elementIds = meta.elementIds.length ? [...meta.elementIds] : undefined;
+      shot.status = 'idle';
+      shot.error = '';
+    }
+    let anchor = graphEdges()
+      .filter(edge => edge.to === film.id)
+      .map(edge => graphNodes().find(node => node.id === edge.from))
+      .filter((node): node is FilmNode => node?.kind === 'video')
+      .at(-1);
+    for (let index = 0; index < assignment.add.length; index += 1) {
+      const item = assignment.add[index];
+      const meta = shots[assignment.write.length + index];
+      const place = anchor
+        ? { x: anchor.x, y: anchor.y + Math.max(anchor.height, 500) + 48 }
+        : { x: film.x - 368, y: film.y };
+      const spot = vacantFilmPosition(nodes.value, place, 'video');
+      const data = createFilmNode('video', spot.x, spot.y);
+      data.title = t('分镜 {index}', { index: nodes.value.filter(node => (node.data as FilmNode).kind === 'video').length + 1 });
+      data.prompt = item.prompt;
+      data.params = { ...data.params, duration: item.seconds, ratio };
+      if (meta) {
+        data.framing = meta.framing;
+        data.cameraMovement = meta.cameraMovement;
+        if (meta.dialogue) data.dialogue = meta.dialogue;
+        if (meta.soundNotes) data.soundNotes = meta.soundNotes;
+        if (meta.elementIds.length) data.elementIds = [...meta.elementIds];
+      }
+      flow.addNodes({ id: data.id, type: 'video', position: spot, data });
+      addEdges({ id: newFilmEdgeId(), source: data.id, target: film.id });
+      anchor = data;
+    }
+    if (assignment.clear.length) flow.removeNodes(assignment.clear);
+    scriptNotice.value = t('已写入 {count} 个分镜（含对白、音效、景别、运镜和角色关联）。', { count: shots.length });
+  } catch (error) {
+    if (!controller.signal.aborted) {
+      scriptNotice.value = '';
+      notify(publicServiceError(error instanceof Error ? error.message : t('生成失败')));
+    }
+  } finally {
+    endRun();
+    if (running.value === controller) running.value = null;
+  }
+}
+
+async function applyShotKeyframe(node: FilmNode, signal: AbortSignal) {
+  const workshop = workshopOf(active.value);
+  const number = filmShotNumber(node.id);
+  node.keyframeStatus = 'pending';
+  node.keyframeError = undefined;
+  const response = await generateImage({
+    prompt: '',
+    context: {
+      action: 'workflow-keyframe',
+      shot: workshopShotPayload(node, number),
+      styleBible: workshopStyleForApi(workshop),
+      elements: workshopElementsForApi(workshop.elements),
+    },
+    imageSize: '1K',
+    aspectRatio: shotAspectRatio(node),
+    signal,
+  });
+  const outputs = mediaOutputs(await response.json(), 'image');
+  if (!outputs.length) throw new Error(t('未生成关键帧图片'));
+  const blob = await mediaOutputBlob(outputs[0], signal);
+  const keyframeUrl = await uploadMedia(blob, `${active.value.id}-${node.id}-keyframe`, account.value.user?.id || null);
+  registerStoredBlob(blob, keyframeUrl);
+  node.keyframeBlob = blob;
+  node.keyframeUrl = keyframeUrl;
+  node.keyframeStatus = 'completed';
+  node.keyframeError = undefined;
+}
+
+async function generateShotKeyframe(nodeId: string) {
+  if (busy.value) return;
+  const node = nodes.value.find(item => item.id === nodeId)?.data as FilmNode | undefined;
+  if (!node || node.kind !== 'video') return;
+  if (!node.prompt.trim() && !node.dialogue?.trim()) {
+    notify(t('先填写分镜提示词或对白，再生成关键帧。'));
+    return;
+  }
+  const controller = new AbortController();
+  running.value = controller;
+  keyframeRunningIds.value = [...keyframeRunningIds.value, nodeId];
+  beginRun();
+  try {
+    await applyShotKeyframe(node, controller.signal);
+  } catch (error) {
+    if (!controller.signal.aborted) {
+      node.keyframeStatus = 'failed';
+      node.keyframeError = publicServiceError(error instanceof Error ? error.message : t('生成失败'));
+      notify(node.keyframeError);
+    }
+  } finally {
+    keyframeRunningIds.value = keyframeRunningIds.value.filter(id => id !== nodeId);
+    endRun();
+    if (running.value === controller) running.value = null;
+  }
+}
+
+async function generateWorkshopKeyframes(scope: 'missing' | 'failed' = 'missing') {
+  if (busy.value) return;
+  const shots = graphNodes().filter(node => node.kind === 'video').filter(node => {
+    if (scope === 'failed') return node.keyframeStatus === 'failed';
+    return !node.keyframeUrl && !node.keyframeBlob;
+  });
+  if (!shots.length) {
+    notify(scope === 'failed' ? t('没有失败的关键帧。') : t('没有缺失的关键帧。'));
+    return;
+  }
+  const controller = new AbortController();
+  running.value = controller;
+  beginRun();
+  scriptNotice.value = t('正在生成关键帧…');
+  let done = 0;
+  try {
+    for (const shot of shots) {
+      if (controller.signal.aborted) break;
+      keyframeRunningIds.value = [...keyframeRunningIds.value, shot.id];
+      scriptNotice.value = t('生成关键帧 {index}/{total}…', { index: done + 1, total: shots.length });
+      try {
+        await applyShotKeyframe(shot, controller.signal);
+      } catch (error) {
+        if (controller.signal.aborted) throw error;
+        shot.keyframeStatus = 'failed';
+        shot.keyframeError = publicServiceError(error instanceof Error ? error.message : t('生成失败'));
+      } finally {
+        keyframeRunningIds.value = keyframeRunningIds.value.filter(id => id !== shot.id);
+      }
+      done += 1;
+    }
+    const failed = shots.filter(shot => shot.keyframeStatus === 'failed').length;
+    scriptNotice.value = failed
+      ? t('关键帧完成：成功 {ok}，失败 {failed}。失败的可单独重试。', { ok: shots.length - failed, failed })
+      : t('已生成 {count} 张关键帧，会作为各分镜的视频参考图。', { count: shots.length });
+  } catch (error) {
+    if (!controller.signal.aborted) {
+      scriptNotice.value = '';
+      notify(publicServiceError(error instanceof Error ? error.message : t('生成失败')));
+    }
+  } finally {
+    keyframeRunningIds.value = [];
+    endRun();
+    if (running.value === controller) running.value = null;
+  }
+}
+
+async function retryFailedShots(filmId: string) {
+  if (busy.value) return;
+  const film = nodes.value.find(item => item.id === filmId)?.data as FilmNode | undefined;
+  if (!film || film.kind !== 'film') return;
+  const failed = filmRefs(graphNodes(), graphEdges(), film.id)
+    .filter(ref => ref.node.kind === 'video' && ref.node.status === 'failed')
+    .map(ref => ref.node);
+  if (!failed.length) { notify(t('没有失败的分镜。')); return; }
+  const controller = new AbortController();
+  running.value = controller;
+  beginRun();
+  try {
+    for (const shot of failed) {
+      if (controller.signal.aborted) break;
+      shot.status = 'running';
+      shot.error = '';
+      try {
+        await executeNode(shot, controller.signal);
+      } catch (error) {
+        if (controller.signal.aborted) break;
+        shot.status = 'failed';
+        shot.error = error instanceof Error ? error.message : t('生成失败');
+      }
+    }
+  } finally {
+    endRun();
+    if (running.value === controller) running.value = null;
+  }
+}
+
+function toggleFilmSubtitles(enabled: boolean) {
+  patchWorkshop({ ...workshopOf(active.value), includeSubtitles: enabled });
+}
+
 function exportFilmSRT(filmId: string) {
   const film = nodes.value.find(item => item.id === filmId)?.data as FilmNode | undefined;
   if (!film || film.kind !== 'film') return;

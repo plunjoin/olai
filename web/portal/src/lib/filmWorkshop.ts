@@ -363,3 +363,132 @@ export function filmPlotText(project: FilmCanvasProject | undefined, filmNode: F
   if (idea) return idea;
   return filmNode.content.trim();
 }
+
+/** 后端 workflow-* 只认 character / scene / prop。服装并入道具，剧情并入场景，外观与服装写进描述。 */
+export interface WorkflowApiElement {
+  id: string;
+  kind: 'character' | 'scene' | 'prop';
+  name: string;
+  description: string;
+}
+
+export function workshopElementsForApi(elements: WorkshopElement[] | undefined): WorkflowApiElement[] {
+  return (elements || []).slice(0, 100).map(el => {
+    const kind: WorkflowApiElement['kind'] = el.kind === 'character' ? 'character'
+      : el.kind === 'scene' || el.kind === 'plot' ? 'scene'
+      : 'prop';
+    const parts: string[] = [];
+    if (el.kind === 'wardrobe') parts.push(t('服装'));
+    if (el.kind === 'plot') parts.push(t('剧情'));
+    if (el.description?.trim()) parts.push(el.description.trim());
+    if (el.appearance?.trim()) parts.push(t('外观：{value}', { value: el.appearance.trim() }));
+    if (el.wardrobe?.trim()) parts.push(t('服装：{value}', { value: el.wardrobe.trim() }));
+    return {
+      id: el.id.slice(0, 100),
+      kind,
+      name: ([...el.name].slice(0, 200).join('') || WORKSHOP_ELEMENT_LABELS[el.kind]),
+      description: [...parts.join('；')].slice(0, 5000).join(''),
+    };
+  });
+}
+
+export function workshopStyleForApi(workshop: FilmWorkshop | undefined): WorkshopStyleBible {
+  const style = workshop?.styleBible;
+  return {
+    appearance: style?.appearance || '',
+    wardrobe: style?.wardrobe || '',
+    artStyle: style?.artStyle || '',
+    palette: style?.palette || '',
+  };
+}
+
+function jsonBlock(text: string, open: '{' | '['): unknown {
+  const pattern = open === '{' ? /\{[\s\S]*\}/ : /\[[\s\S]*\]/;
+  const match = text.match(pattern);
+  return JSON.parse(match ? match[0] : text);
+}
+
+export interface WorkshopScriptResult {
+  title: string;
+  script: string;
+  styleBible: WorkshopStyleBible;
+}
+
+/** 解析旧版 workflow-script 的编剧输出：脚本 + 风格圣经。 */
+export function parseWorkshopScript(content: string): WorkshopScriptResult {
+  let data: Record<string, unknown>;
+  try {
+    const parsed = jsonBlock(content, '{');
+    if (!parsed || typeof parsed !== 'object') throw new Error();
+    data = parsed as Record<string, unknown>;
+  } catch { throw new Error(t('编剧输出的 JSON 格式无效')); }
+  const script = typeof data.script === 'string' ? data.script.trim() : '';
+  const style = data.styleBible && typeof data.styleBible === 'object' ? data.styleBible as Record<string, unknown> : null;
+  if (!script || !style) throw new Error(t('脚本或风格圣经缺失'));
+  const field = (key: string) => typeof style[key] === 'string' ? (style[key] as string).trim() : '';
+  return {
+    title: typeof data.title === 'string' ? data.title.trim().slice(0, 100) : '',
+    script,
+    styleBible: { appearance: field('appearance'), wardrobe: field('wardrobe'), artStyle: field('artStyle'), palette: field('palette') },
+  };
+}
+
+export interface WorkshopShotListItem {
+  seconds: number;
+  prompt: string;
+  framing: string;
+  cameraMovement: string;
+  dialogue: string;
+  soundNotes: string;
+  elementIds: string[];
+}
+
+/** 解析旧版 workflow-shots 的导演输出，保留对白、音效、景别、运镜和元素关联。 */
+export function parseWorkshopShotList(
+  content: string,
+  elements: WorkshopElement[] | undefined,
+  bounds: { min: number; max: number },
+): WorkshopShotListItem[] {
+  let data: unknown;
+  try { data = jsonBlock(content, '['); } catch { throw new Error(t('导演输出的 JSON 格式无效')); }
+  if (!Array.isArray(data) || !data.length) throw new Error(t('镜头列表不能为空'));
+  const known = new Set((elements || []).map(el => el.id));
+  const shots: WorkshopShotListItem[] = [];
+  data.forEach((item, index) => {
+    if (!item || typeof item !== 'object') throw new Error(t('镜头 {number} 格式无效', { number: index + 1 }));
+    const row = item as Record<string, unknown>;
+    const duration = Number(row.duration ?? row.seconds);
+    if (!Number.isFinite(duration) || duration <= 0 || duration > 30) {
+      throw new Error(t('镜头 {number} 的时长必须在 0-30 秒之间', { number: index + 1 }));
+    }
+    const scene = typeof row.sceneDescription === 'string' ? row.sceneDescription.trim()
+      : typeof row.prompt === 'string' ? row.prompt.trim() : '';
+    if (!scene) throw new Error(t('镜头 {number} 缺少场景描述', { number: index + 1 }));
+    const str = (key: string) => typeof row[key] === 'string' ? (row[key] as string).trim() : '';
+    shots.push({
+      seconds: Math.min(bounds.max, Math.max(bounds.min, Math.round(duration))),
+      prompt: scene.slice(0, 8000),
+      framing: (str('framing') || '中景').slice(0, 200),
+      cameraMovement: (str('cameraMovement') || '固定').slice(0, 200),
+      dialogue: str('dialogue').slice(0, 8000),
+      soundNotes: str('soundNotes').slice(0, 200),
+      elementIds: Array.isArray(row.elementIds)
+        ? [...new Set(row.elementIds.filter((id): id is string => typeof id === 'string' && known.has(id)))]
+        : [],
+    });
+  });
+  return shots;
+}
+
+/** 把画布分镜整理成旧版 workflow-keyframe / workflow-video 需要的 shot 结构。 */
+export function workshopShotPayload(node: FilmNode, number: number) {
+  return {
+    id: node.id.slice(0, 100),
+    number: Math.max(1, number),
+    duration: Math.min(30, Math.max(1, node.params.duration ?? 4)),
+    sceneDescription: [...(node.prompt.trim() || node.title)].slice(0, 10000).join(''),
+    framing: (node.framing?.trim() || '中景').slice(0, 1000),
+    cameraMovement: (node.cameraMovement?.trim() || '固定').slice(0, 1000),
+    elementIds: [...(node.elementIds || [])],
+  };
+}

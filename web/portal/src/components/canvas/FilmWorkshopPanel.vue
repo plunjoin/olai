@@ -27,6 +27,25 @@
           @input="patch({ script: inputValue($event) })"
         />
       </label>
+      <div class="film-workshop-actions">
+        <button type="button" class="film-workshop-primary" :disabled="busy || !canWriteScript" @click="emit('generateScript')">
+          <Sparkles :size="14" />{{ local.script?.trim() ? t('重新生成脚本和风格') : t('根据创意生成脚本和风格') }}
+        </button>
+        <button type="button" :disabled="busy || !local.script?.trim()" @click="emit('generateShots')">
+          <Clapperboard :size="14" />{{ t('按脚本生成分镜清单') }}
+        </button>
+      </div>
+      <p v-if="scriptNotice" class="film-workshop-hint" role="status">{{ scriptNotice }}</p>
+      <p class="film-workshop-hint">{{ t('生成脚本会同时写出风格圣经（角色外观、服装、美术风格、色调）。分镜清单会把对白、音效、景别、运镜和角色关联写到各分镜卡片上。') }}</p>
+    </section>
+
+    <section class="film-workshop-section">
+      <h3>{{ t('关键帧') }}</h3>
+      <div class="film-workshop-actions">
+        <button type="button" :disabled="busy || !missingKeyframes" @click="emit('generateKeyframes', 'missing')">{{ t('生成缺失关键帧') }}{{ missingKeyframes ? ` (${missingKeyframes})` : '' }}</button>
+        <button type="button" :disabled="busy || !failedKeyframes" @click="emit('generateKeyframes', 'failed')">{{ t('重新生成失败的关键帧') }}{{ failedKeyframes ? ` (${failedKeyframes})` : '' }}</button>
+      </div>
+      <p class="film-workshop-hint">{{ keyframeSummary }}</p>
     </section>
 
     <section class="film-workshop-section">
@@ -165,7 +184,7 @@
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
-import { Plus, Trash2 } from 'lucide-vue-next';
+import { Clapperboard, Plus, Sparkles, Trash2 } from 'lucide-vue-next';
 import { t } from '../../lib/i18n';
 import {
   WORKSHOP_ELEMENT_KINDS, WORKSHOP_ELEMENT_LABELS, createWorkshopElement, emptyStyleBible, workshopOf,
@@ -176,10 +195,17 @@ import type { FilmCanvasProject } from '../../lib/filmCanvas';
 const props = defineProps<{
   project: FilmCanvasProject;
   busy?: boolean;
+  scriptNotice?: string;
+  missingKeyframes?: number;
+  failedKeyframes?: number;
+  shotCount?: number;
 }>();
 
 const emit = defineEmits<{
   change: [workshop: FilmWorkshop];
+  generateScript: [];
+  generateShots: [];
+  generateKeyframes: [scope: 'missing' | 'failed'];
   generateMusic: [];
   uploadMusic: [file: File];
   uploadElementRef: [elementId: string, file: File];
@@ -192,6 +218,10 @@ const musicInput = ref<HTMLInputElement | null>(null);
 const pendingRefId = ref('');
 const objectUrls = new Map<string, string>();
 
+const canWriteScript = computed(() => !!(local.value.idea?.trim() || local.value.script?.trim()));
+const keyframeSummary = computed(() => props.shotCount
+  ? t('共 {total} 个分镜，缺关键帧 {missing} 个，失败 {failed} 个。关键帧会作为该分镜生成视频时的参考图。', { total: props.shotCount, missing: props.missingKeyframes ?? 0, failed: props.failedKeyframes })
+  : t('画布上还没有分镜。先拆分镜或按脚本生成分镜清单。'));
 const kinds = WORKSHOP_ELEMENT_KINDS;
 const labels = WORKSHOP_ELEMENT_LABELS;
 const local = computed(() => workshopOf(props.project));
@@ -289,6 +319,7 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .film-workshop-panel {
+  flex: 0 0 auto;
   width: min(340px, 100%);
   max-height: 100%;
   overflow: auto;
@@ -312,6 +343,9 @@ onBeforeUnmount(() => {
   border: 1px solid #ddd8e8; border-radius: 8px; background: #fff; padding: 6px 10px; font: inherit; cursor: pointer;
 }
 .film-workshop-kinds button[aria-selected='true'] { color: #6d55d9; background: #f0edff; border-color: #cfc6f3; }
+.film-workshop-primary { color: #fff !important; background: #6d55d9 !important; border-color: #6d55d9 !important; }
+.film-workshop-actions button:disabled { opacity: .5; cursor: not-allowed; }
+.film-workshop-actions button { display: inline-flex; align-items: center; gap: 4px; }
 .film-workshop-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
 .film-workshop-list { list-style: none; margin: 0 0 10px; padding: 0; display: grid; gap: 4px; }
 .film-workshop-list li { display: flex; gap: 4px; align-items: stretch; }
