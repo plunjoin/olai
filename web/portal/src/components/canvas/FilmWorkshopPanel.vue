@@ -1,8 +1,8 @@
 <template>
-  <aside class="film-workshop-panel" :aria-label="t('创作管理')">
+  <aside class="film-workshop-panel" :aria-label="t('设计稿')">
     <header class="film-workshop-head">
-      <h2>{{ t('创作管理') }}</h2>
-      <p>{{ t('角色、元素、道具、服装和剧情都在这一页管理，挂到分镜后会写入提示词。') }}</p>
+      <h2>{{ t('设计稿') }}</h2>
+      <p>{{ t('剧情、风格和配乐写在这里，会带进每一镜的提示词。') }}</p>
     </header>
 
     <section class="film-workshop-section">
@@ -36,7 +36,7 @@
         </button>
       </div>
       <p v-if="scriptNotice" class="film-workshop-hint" role="status">{{ scriptNotice }}</p>
-      <p class="film-workshop-hint">{{ t('生成脚本会同时写出美术风格、色调，并把角色外观和服装写进下方角色库和服装库。分镜清单会把对白、音效、景别、运镜和角色关联写到各分镜卡片上。') }}</p>
+      <p class="film-workshop-hint">{{ t('生成脚本会同时写出美术风格、色调，并把角色外观和服装写进角色库和服装库。分镜清单会把对白、音效、景别、运镜和角色关联写到各分镜上。') }}</p>
     </section>
 
     <section class="film-workshop-section">
@@ -69,122 +69,13 @@
           @input="patchStyle({ palette: inputValue($event) })"
         />
       </label>
-      <p class="film-workshop-hint">{{ t('角色外观和服装在下方角色库、服装库里用设定图管理。') }}</p>
+      <p class="film-workshop-hint">{{ t('角色外观和服装在左边角色库、服装库里用设定图管理。') }}</p>
     </section>
 
     <section class="film-workshop-section film-library">
       <div class="film-workshop-section-head">
         <h3>{{ t('角色库 / 元素') }}</h3>
-        <div class="film-workshop-kinds" role="tablist">
-          <button
-            v-for="kind in kinds"
-            :key="kind"
-            type="button"
-            role="tab"
-            :aria-selected="filter === kind"
-            @click="filter = kind"
-          >{{ labels[kind] }}<small v-if="countOf(kind)"> {{ countOf(kind) }}</small></button>
-        </div>
-      </div>
-      <div class="film-workshop-actions">
-        <button type="button" @click="addElement(filter)"><Plus :size="14" />{{ t('添加{kind}', { kind: labels[filter] }) }}</button>
-        <button
-          v-if="missingSheets"
-          type="button"
-          :disabled="busy"
-          @click="emit('generateElementSheet', missingSheetIds)"
-        ><ImagePlus :size="14" />{{ t('生成缺失设定图') }} ({{ missingSheets }})</button>
-      </div>
-
-      <div v-if="visible.length" class="film-library-grid">
-        <article
-          v-for="el in visible"
-          :key="el.id"
-          class="film-library-card"
-          :class="{ 'is-selected': selectedId === el.id, 'is-generating': isGenerating(el.id) }"
-        >
-          <button type="button" class="film-library-thumb" :aria-label="el.name || labels[el.kind]" @click="selectedId = selectedId === el.id ? '' : el.id">
-            <img v-if="hasRef(el)" :src="refPreview(el)" alt="" loading="lazy" />
-            <span v-else class="film-library-placeholder">
-              <component :is="kindIcon(el.kind)" :size="26" />
-              <small>{{ t('尚无设定图') }}</small>
-            </span>
-            <span v-if="isGenerating(el.id)" class="film-library-busy">{{ t('设定图生成中…') }}</span>
-            <span v-if="linkedCount(el.id)" class="film-library-badge">{{ t('已挂 {n} 镜', { n: linkedCount(el.id) }) }}</span>
-          </button>
-          <div class="film-library-meta">
-            <strong>{{ el.name || labels[el.kind] }}</strong>
-            <span>{{ cardSummary(el) }}</span>
-          </div>
-          <div class="film-library-card-actions">
-            <button type="button" :disabled="busy" @click="emit('generateElementSheet', [el.id])">
-              <Sparkles :size="13" />{{ hasRef(el) ? t('重新生成设定图') : t('生成设定图') }}
-            </button>
-            <button type="button" :disabled="busy" @click="pickRef(el.id)">
-              <Upload :size="13" />{{ hasRef(el) ? t('替换') : t('上传') }}
-            </button>
-          </div>
-          <p v-if="sheetErrors?.[el.id]" class="film-workshop-error">{{ sheetErrors[el.id] }}</p>
-        </article>
-      </div>
-      <div v-else class="film-library-empty">
-        <component :is="kindIcon(filter)" :size="28" />
-        <p>{{ t('还没有{kind}。添加后可生成或上传设定图，再挂到各个分镜上反复使用。', { kind: labels[filter] }) }}</p>
-        <button type="button" @click="addElement(filter)"><Plus :size="14" />{{ t('添加{kind}', { kind: labels[filter] }) }}</button>
-      </div>
-      <p v-if="visible.length" class="film-workshop-hint">{{ t('点卡片可查看和修改文字设定。设定图会和关键帧、上一镜末帧一起合成参考拼图，交给视频生成。') }}</p>
-
-      <div v-if="selected" class="film-workshop-editor film-library-detail">
-        <div class="film-library-detail-head">
-          <div class="film-library-detail-thumb">
-            <img v-if="hasRef(selected)" :src="refPreview(selected)" alt="" />
-            <component :is="kindIcon(selected.kind)" v-else :size="22" />
-          </div>
-          <div class="film-library-detail-title">
-            <strong>{{ selected.name || labels[selected.kind] }}</strong>
-            <span>{{ labels[selected.kind] }} · {{ linkedCount(selected.id) ? t('已挂 {n} 镜', { n: linkedCount(selected.id) }) : t('还没挂到分镜') }}</span>
-          </div>
-          <button type="button" class="film-workshop-remove" :aria-label="t('收起')" @click="selectedId = ''"><X :size="14" /></button>
-        </div>
-        <div class="film-library-detail-actions">
-          <button type="button" :disabled="busy" @click="emit('generateElementSheet', [selected.id])">
-            <Sparkles :size="13" />{{ hasRef(selected) ? t('重新生成设定图') : t('生成设定图') }}
-          </button>
-          <button type="button" :disabled="busy" @click="pickRef(selected.id)">
-            <Upload :size="13" />{{ hasRef(selected) ? t('替换设定图') : t('上传设定图') }}
-          </button>
-          <button v-if="hasRef(selected)" type="button" @click="clearRef(selected.id)">{{ t('移除设定图') }}</button>
-        </div>
-        <div class="film-library-detail-actions">
-          <button type="button" class="film-workshop-primary" :disabled="!shotTotal" @click="emit('linkElement', selected.id, 'selected')">
-            <Link2 :size="13" />{{ selectedShots ? t('挂到所选分镜 ({n})', { n: selectedShots }) : t('挂到全部分镜') }}
-          </button>
-          <button v-if="selectedShots && shotTotal > selectedShots" type="button" @click="emit('linkElement', selected.id, 'all')">{{ t('挂到全部分镜') }}</button>
-          <button v-if="linkedCount(selected.id)" type="button" @click="emit('unlinkElement', selected.id)">{{ t('从分镜移除') }}</button>
-        </div>
-        <p v-if="!shotTotal" class="film-workshop-hint">{{ t('画布上还没有分镜，先拆分镜或生成分镜清单。') }}</p>
-        <p v-else-if="selectedShots" class="film-workshop-hint">{{ t('已在画布上选中 {n} 个分镜。', { n: selectedShots }) }}</p>
-
-        <details class="film-library-text">
-          <summary>{{ t('文字设定（辅助）') }}</summary>
-          <label class="film-workshop-field">
-            <span>{{ t('名称') }}</span>
-            <input :value="selected.name" maxlength="80" @input="updateElement(selected.id, { name: inputValue($event) })" />
-          </label>
-          <label class="film-workshop-field">
-            <span>{{ t('描述') }}</span>
-            <textarea :value="selected.description" rows="2" maxlength="2000" @input="updateElement(selected.id, { description: inputValue($event) })" />
-          </label>
-          <label v-if="selected.kind === 'character' || selected.kind === 'wardrobe'" class="film-workshop-field">
-            <span>{{ t('外观') }}</span>
-            <textarea :value="selected.appearance || ''" rows="2" maxlength="2000" @input="updateElement(selected.id, { appearance: inputValue($event) })" />
-          </label>
-          <label v-if="selected.kind === 'character' || selected.kind === 'wardrobe'" class="film-workshop-field">
-            <span>{{ t('服装') }}</span>
-            <textarea :value="selected.wardrobe || ''" rows="2" maxlength="2000" @input="updateElement(selected.id, { wardrobe: inputValue($event) })" />
-          </label>
-        </details>
-        <button type="button" class="film-library-delete" @click="removeElement(selected.id)"><Trash2 :size="13" />{{ t('删除这个{kind}', { kind: labels[selected.kind] }) }}</button>
+        <p class="film-workshop-hint">{{ t('角色库在左边那一列，可以生成设定图并挂到各个分镜。') }}</p>
       </div>
     </section>
 
@@ -217,18 +108,17 @@
       <p v-else class="film-workshop-hint">{{ t('可选。合成成片时混入背景音乐。') }}</p>
     </section>
 
-    <input ref="imageInput" hidden type="file" accept="image/*" @change="onImagePicked" />
     <input ref="musicInput" hidden type="file" accept="audio/*" @change="onMusicPicked" />
   </aside>
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, watch, type Component } from 'vue';
-import { BookOpen, Clapperboard, ImagePlus, Link2, MapPin, Package, Plus, Shirt, Sparkles, Trash2, Upload, UserRound, X } from 'lucide-vue-next';
+import { computed, onBeforeUnmount, ref } from 'vue';
+import { Clapperboard, Sparkles } from 'lucide-vue-next';
 import { t } from '../../lib/i18n';
 import {
-  WORKSHOP_ELEMENT_KINDS, WORKSHOP_ELEMENT_LABELS, createWorkshopElement, emptyStyleBible, workshopOf,
-  type FilmWorkshop, type WorkshopElement, type WorkshopElementKind, type WorkshopStyleBible,
+  emptyStyleBible, workshopOf,
+  type FilmWorkshop, type WorkshopStyleBible,
 } from '../../lib/filmWorkshop';
 import type { FilmCanvasProject } from '../../lib/filmCanvas';
 
@@ -259,22 +149,14 @@ const emit = defineEmits<{
   unlinkElement: [elementId: string];
 }>();
 
-const filter = ref<WorkshopElementKind>('character');
-const selectedId = ref<string>('');
-const imageInput = ref<HTMLInputElement | null>(null);
 const musicInput = ref<HTMLInputElement | null>(null);
-const pendingRefId = ref('');
 const objectUrls = new Map<string, string>();
 
 const canWriteScript = computed(() => !!(local.value.idea?.trim() || local.value.script?.trim()));
 const keyframeSummary = computed(() => props.shotCount
   ? t('共 {total} 个分镜，缺关键帧 {missing} 个，失败 {failed} 个。关键帧会作为该分镜生成视频时的参考图。', { total: props.shotCount, missing: props.missingKeyframes ?? 0, failed: props.failedKeyframes })
-  : t('画布上还没有分镜。先拆分镜或按脚本生成分镜清单。'));
-const kinds = WORKSHOP_ELEMENT_KINDS;
-const labels = WORKSHOP_ELEMENT_LABELS;
+  : t('还没有分镜。先拆分镜或按脚本生成分镜清单。'));
 const local = computed(() => workshopOf(props.project));
-const visible = computed(() => (local.value.elements || []).filter(el => el.kind === filter.value));
-const selected = computed(() => (local.value.elements || []).find(el => el.id === selectedId.value));
 const musicBlobKeys = new WeakMap<Blob, number>();
 let musicBlobKeySeq = 0;
 function revokeMusicPreviewUrls() {
@@ -309,34 +191,6 @@ const musicPreview = computed(() => {
   return url.startsWith('/') || url.startsWith('blob:') ? url : '';
 });
 
-// 切换分类时收起详情；不再默认展开第一条，免得一排输入框抢在卡片前面。
-watch(filter, () => { selectedId.value = ''; });
-watch(visible, list => {
-  if (selectedId.value && !list.some(el => el.id === selectedId.value)) selectedId.value = '';
-});
-
-const KIND_ICONS: Record<WorkshopElementKind, Component> = {
-  character: UserRound, scene: MapPin, prop: Package, wardrobe: Shirt, plot: BookOpen,
-};
-function kindIcon(kind: WorkshopElementKind) { return KIND_ICONS[kind]; }
-function countOf(kind: WorkshopElementKind) {
-  return (local.value.elements || []).filter(el => el.kind === kind).length;
-}
-// 刷新后从记录里读回的 Blob 会变成普通对象 {}，只有真正的 Blob 才算有设定图。
-function hasRef(el: WorkshopElement) { return !!(el.referenceUrl || el.referenceBlob instanceof Blob); }
-function isGenerating(id: string) { return !!props.sheetRunningIds?.includes(id); }
-const missingSheetIds = computed(() => visible.value.filter(el => !hasRef(el)).map(el => el.id));
-const missingSheets = computed(() => missingSheetIds.value.length);
-const shotTotal = computed(() => props.shotCount ?? 0);
-const shotNodes = computed(() => (props.project.nodes || []).filter(node => node.kind === 'video'));
-function linkedCount(id: string) {
-  return shotNodes.value.filter(node => node.elementIds?.includes(id)).length;
-}
-function cardSummary(el: WorkshopElement) {
-  const text = [el.appearance, el.wardrobe, el.description].map(v => (v || '').trim()).filter(Boolean).join(' · ');
-  return text || t('尚未填写设定');
-}
-
 function inputValue(event: Event) {
   return (event.target as HTMLInputElement | HTMLTextAreaElement).value;
 }
@@ -350,38 +204,6 @@ function patchStyle(partial: Partial<WorkshopStyleBible>) {
   const style = { ...emptyStyleBible(), ...(local.value.styleBible || {}), ...partial };
   patch({ styleBible: style });
 }
-function addElement(kind: WorkshopElementKind) {
-  const el = createWorkshopElement(kind);
-  const elements = [...(local.value.elements || []), el];
-  selectedId.value = el.id;
-  filter.value = kind;
-  patch({ elements });
-}
-function removeElement(id: string) {
-  const elements = (local.value.elements || []).filter(el => el.id !== id);
-  if (selectedId.value === id) selectedId.value = '';
-  patch({ elements });
-}
-function updateElement(id: string, partial: Partial<WorkshopElement>) {
-  const elements = (local.value.elements || []).map(el => el.id === id ? { ...el, ...partial } : el);
-  patch({ elements });
-}
-function pickRef(id: string) {
-  pendingRefId.value = id;
-  imageInput.value?.click();
-}
-function clearRef(id: string) {
-  updateElement(id, { referenceUrl: undefined, referenceBlob: undefined });
-}
-function onImagePicked(event: Event) {
-  const input = event.target as HTMLInputElement;
-  const file = input.files?.[0];
-  const id = pendingRefId.value;
-  input.value = '';
-  pendingRefId.value = '';
-  if (!file || !id) return;
-  emit('uploadElementRef', id, file);
-}
 function pickMusic() { musicInput.value?.click(); }
 function onMusicPicked(event: Event) {
   const input = event.target as HTMLInputElement;
@@ -391,19 +213,6 @@ function onMusicPicked(event: Event) {
 }
 function clearMusic() {
   patch({ musicUrl: undefined, musicBlob: undefined, musicStatus: 'idle', musicError: undefined });
-}
-const blobUrls = new WeakMap<Blob, string>();
-function refPreview(el: WorkshopElement) {
-  if (el.referenceBlob instanceof Blob) {
-    // 按 Blob 缓存，替换 / 重新生成设定图后显示新图。
-    const existing = blobUrls.get(el.referenceBlob);
-    if (existing) return existing;
-    const url = URL.createObjectURL(el.referenceBlob);
-    blobUrls.set(el.referenceBlob, url);
-    objectUrls.set(url, url);
-    return url;
-  }
-  return el.referenceUrl || '';
 }
 
 onBeforeUnmount(() => {
