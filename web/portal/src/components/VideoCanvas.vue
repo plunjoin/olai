@@ -129,15 +129,24 @@
       <aside class="studio-column studio-column-right">
         <FilmShotDetail
           :shot="selectedShot"
+          :film="activeFilm"
+          :film-selected="filmSelected"
           :elements="workshop.elements || []"
           :busy="busy"
           :keyframe-running="keyframeRunningIds.includes(selectedShotId)"
           :video-mode="selectedShotMode"
           :shot-number="selectedShotNumber"
+          :video-models="videoModels"
+          :can-board="canBoardFilm"
+          :has-script="!!workshop.script?.trim()"
           @run="runNode"
           @upload="chooseUpload"
           @duplicate="duplicateNode"
           @download="downloadNode"
+          @remove="removeTimelineShot"
+          @rename="renameShot"
+          @board="boardFilm"
+          @shot-list="generateWorkshopShotList()"
           @generate-keyframe="generateShotKeyframe"
           @upload-keyframe="chooseKeyframe"
           @attach-ref="chooseAttachRef"
@@ -166,7 +175,7 @@ import {
   elementSheetPrompt, workshopOf, workshopShotPayload, workshopStyleForApi, type FilmWorkshop,
 } from '../lib/filmWorkshop';
 import { account, modelCatalog, status } from '../composables/studio';
-import { confirmAction } from '../composables/dialog';
+import { confirmAction, promptAction } from '../composables/dialog';
 import { downloadBlob, notify } from '../composables/ui';
 import VideoCanvasProjects from './canvas/VideoCanvasProjects.vue';
 import FilmWorkshopPanel from './canvas/FilmWorkshopPanel.vue';
@@ -587,6 +596,11 @@ const selectedShotNumber = computed(() => {
 });
 const selectedShotMode = computed(() => (selectedShot.value ? shotMode(selectedShot.value) : videoMode.value));
 const filmSelected = computed(() => !selectedShotId.value);
+const canBoardFilm = computed(() => {
+  const film = activeFilm.value;
+  if (!film) return false;
+  return !!(film.content.trim() || workshop.value.script?.trim() || workshop.value.idea?.trim());
+});
 
 watch(shots, list => {
   if (selectedShotId.value && list.some(shot => shot.id === selectedShotId.value)) return;
@@ -768,14 +782,28 @@ async function assembleReadyFilm(id: string, signature?: string) {
   }
 }
 
-function removeTimelineShot(shotId: string) {
+async function removeTimelineShot(shotId: string) {
   const film = activeFilm.value;
   if (!film || busy.value) return;
+  const node = nodes.value.find(item => item.id === shotId)?.data as FilmNode | undefined;
+  if (!node || node.kind !== 'video') return;
+  const label = node.title || t('分镜');
+  const ok = await confirmAction(t('删除分镜'), t('删除「{title}」后无法恢复。', { title: label }), t('删除分镜'));
+  if (!ok) return;
   disconnect(film.id, shotId);
+  flow.removeNodes([shotId]);
+  if (selectedShotId.value === shotId) selectedShotId.value = '';
   film.mediaBlob = undefined;
   film.mediaUrl = undefined;
   (film as FilmNode & { assembleSignature?: string }).assembleSignature = '';
   scheduleAutoAssemble(film.id);
+}
+
+async function renameShot(shotId: string) {
+  const node = nodes.value.find(item => item.id === shotId)?.data as FilmNode | undefined;
+  if (!node || node.kind !== 'video' || busy.value) return;
+  const nextTitle = await promptAction(t('重命名分镜'), t('仅修改当前项目中的名称。'), node.title || '', t('名称'));
+  if (nextTitle) node.title = nextTitle.slice(0, 120);
 }
 
 function onTimelineTrim(shotId: string, trimIn: number, trimOut: number) {

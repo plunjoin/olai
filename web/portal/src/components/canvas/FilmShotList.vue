@@ -7,6 +7,17 @@
       </button>
     </header>
 
+    <details class="studio-guide">
+      <summary>{{ t('使用指引') }}</summary>
+      <ol class="studio-guide-steps">
+        <li>{{ t('在顶部打开「设计稿」，写下一句话创意，点「根据创意生成脚本和风格」。') }}</li>
+        <li>{{ t('到左边角色库，为每个角色生成或上传设定图。') }}</li>
+        <li>{{ t('在设计稿里点「按脚本生成分镜清单」，或选中成片后点「拆成这些分镜」。分镜会出现在左边列表。') }}</li>
+        <li>{{ t('选中分镜后，在右边改提示词和关键帧，再逐个生成这一段。') }}</li>
+        <li>{{ t('分镜视频齐了，中间时间轴会自动合成成片。可在那里调整顺序、裁切、字幕和配乐。') }}</li>
+      </ol>
+    </details>
+
     <ol v-if="shots.length" class="studio-shot-list">
       <li v-for="(shot, index) in shots" :key="shot.id">
         <button

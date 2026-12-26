@@ -65,42 +65,41 @@
     </div>
 
     <div v-if="selected" class="studio-library-detail">
-      <label class="studio-field">
-        <span>{{ t('名称') }}</span>
-        <input
-          :value="selected.name"
-          maxlength="80"
-          :placeholder="labels[selected.kind]"
-          @input="updateElement(selected.id, { name: inputValue($event) })"
-        />
-      </label>
-      <label class="studio-field">
-        <span>{{ t('描述') }}</span>
-        <textarea
-          :value="selected.description"
-          rows="2"
-          maxlength="2000"
-          @input="updateElement(selected.id, { description: inputValue($event) })"
-        />
-      </label>
-      <label v-if="selected.kind === 'character' || selected.kind === 'wardrobe'" class="studio-field">
-        <span>{{ t('外观') }}</span>
-        <textarea
-          :value="selected.appearance || ''"
-          rows="2"
-          maxlength="2000"
-          @input="updateElement(selected.id, { appearance: inputValue($event) })"
-        />
-      </label>
-      <label v-if="selected.kind === 'character' || selected.kind === 'wardrobe'" class="studio-field">
-        <span>{{ t('服装') }}</span>
-        <textarea
-          :value="selected.wardrobe || ''"
-          rows="2"
-          maxlength="2000"
-          @input="updateElement(selected.id, { wardrobe: inputValue($event) })"
-        />
-      </label>
+      <div v-if="selected.kind === 'character' || selected.kind === 'wardrobe'" class="studio-library-look">
+        <div class="studio-library-look-sheet">
+          <img v-if="hasRef(selected)" :src="refPreview(selected)" alt="" />
+          <span v-else class="studio-library-placeholder">
+            <component :is="kindIcon(selected.kind)" :size="28" aria-hidden="true" />
+            <small>{{ t('尚无设定图') }}</small>
+          </span>
+        </div>
+        <div class="studio-library-look-copy">
+          <p v-if="selected.appearance?.trim()"><strong>{{ t('外观') }}</strong>{{ selected.appearance }}</p>
+          <p v-if="selected.wardrobe?.trim()"><strong>{{ t('服装') }}</strong>{{ selected.wardrobe }}</p>
+          <p v-if="!hasRef(selected) && !selected.appearance?.trim() && !selected.wardrobe?.trim()" class="studio-hint">{{ t('外观和服装用设定图表示。生成或上传设定图后，这张图会作为该条目的参考。') }}</p>
+        </div>
+      </div>
+      <details class="studio-library-text" open>
+        <summary>{{ t('名称和描述') }}</summary>
+        <label class="studio-field">
+          <span>{{ t('名称') }}</span>
+          <input
+            :value="selected.name"
+            maxlength="80"
+            :placeholder="labels[selected.kind]"
+            @input="updateElement(selected.id, { name: inputValue($event) })"
+          />
+        </label>
+        <label class="studio-field">
+          <span>{{ t('描述') }}</span>
+          <textarea
+            :value="selected.description"
+            rows="2"
+            maxlength="2000"
+            @input="updateElement(selected.id, { description: inputValue($event) })"
+          />
+        </label>
+      </details>
       <div class="studio-library-actions">
         <button type="button" :disabled="!shots.length" @click="emit('linkElement', selected.id, 'all')">
           <Link2 :size="13" />{{ t('挂到全部分镜') }}
