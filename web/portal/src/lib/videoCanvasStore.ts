@@ -14,8 +14,10 @@ import { notify } from '../composables/ui';
 type StoredWorkflow = FilmCanvasProject | VideoWorkflowProject;
 
 export function useVideoCanvasStore(user: string | null) {
+  // 只借用 Vue Flow 的节点 / 连线仓库：短片工坊已经改成三栏工作区，不再渲染节点画布，
+  // 视口相关（fitView / setCenter）在没有 <VueFlow> 时是空操作，还会打警告。
   const flow = useVueFlow();
-  const { nodes, edges, dimensions, setNodes, setEdges, addEdges, removeEdges } = flow;
+  const { nodes, edges, setNodes, setEdges, addEdges, removeEdges } = flow;
   const loaded = ref(false);
   const switching = ref(false);
   const saveState = ref<'new' | 'saving' | 'saved' | 'failed' | 'unreadable'>('new');
@@ -28,7 +30,6 @@ export function useVideoCanvasStore(user: string | null) {
   const redoStack = shallowReactive<FilmGraph[]>([]);
   const editing = ref(false);
   const runningCount = ref(0);
-  const compact = window.matchMedia('(max-width: 640px)');
 
   function blank(title = t('未命名画布')): FilmCanvasProject {
     return createStarterFilmProject(title);
@@ -58,7 +59,6 @@ export function useVideoCanvasStore(user: string | null) {
   let revision = 0;
   let disposed = false;
   let typing = false;
-  let measured = false;
 
   const graph = () => snapshotFilmGraph(nodes.value as Node<FilmNode>[], edges.value);
   const isCurrent = (id: string) => !disposed && active.value.id === id;
@@ -83,29 +83,6 @@ export function useVideoCanvasStore(user: string | null) {
     }
     removeEdges(edges.value.map(edge => edge.id));
     if (next.length) addEdges(next);
-  }
-
-  function fit() {
-    if (!nodes.value.length) return flow.setViewport({ x: 0, y: 0, zoom: 1 });
-    const topBar = compact.matches || window.innerWidth <= 768;
-    return flow.fitView({
-      padding: { left: topBar ? '28px' : '112px', right: '28px', top: topBar ? '88px' : '40px', bottom: '80px' },
-      maxZoom: 1,
-    });
-  }
-
-  function focus(id: string) {
-    const node = flow.findNode(id);
-    if (!node) return;
-    const { width, height } = dimensions.value;
-    const zoom = Math.max(0.25, Math.min(1, (width - (compact.matches ? 36 : 140)) / 340, (height - 150) / (node.dimensions.height || 440)));
-    void flow.setCenter(node.position.x + 160, node.position.y + (node.dimensions.height || 360) / 2, { zoom });
-  }
-
-  function onMeasured() {
-    if (measured || !nodes.value.length) return;
-    measured = true;
-    void fit();
   }
 
   function remember() {
@@ -205,24 +182,15 @@ export function useVideoCanvasStore(user: string | null) {
     clearTimeout(timer);
     timer = undefined;
     revision++;
-    const mounted = loaded.value;
     const settled = settleFilmProject({ ...project, workshop: project.workshop ?? { idea: '', script: '', styleBible: { appearance: '', wardrobe: '', artStyle: '', palette: '' }, elements: [], useContinuousShot: false, usePreviousFrame: true, includeSubtitles: true } });
     activeLegacy.value = null;
     active.value = settled;
-    measured = false;
     apply({ nodes: settled.nodes, edges: settled.edges });
     undoStack.length = redoStack.length = 0;
     typing = false;
     saveState.value = persisted ? 'saved' : 'new';
     loaded.value = true;
     try { localStorage.setItem(activeKey, settled.id); } catch { /* optional */ }
-    if (mounted) {
-      void nextTick(() => {
-        if (!isCurrent(settled.id)) return;
-        flow.updateNodeInternals();
-        if (nodes.value.every(n => n.dimensions.width)) onMeasured();
-      });
-    }
   }
 
   function openLegacy(project: VideoWorkflowProject) {
@@ -233,10 +201,6 @@ export function useVideoCanvasStore(user: string | null) {
 
   function closeLegacy() {
     activeLegacy.value = null;
-    void nextTick(() => {
-      flow.updateNodeInternals();
-      void fit();
-    });
   }
 
   async function change(action: 'new' | 'copy' | 'delete' | 'switch', arg?: string) {
@@ -311,10 +275,6 @@ export function useVideoCanvasStore(user: string | null) {
     remember();
     apply(nextGraph);
     schedule();
-    void nextTick(() => {
-      flow.updateNodeInternals();
-      void fit();
-    });
   }
 
   onMounted(() => {
@@ -331,7 +291,7 @@ export function useVideoCanvasStore(user: string | null) {
   return {
     flow, loaded, switching, saveState, saveError, projects, legacyProjects, activeLegacy,
     active, undoStack, redoStack, editing, runningCount, isCurrent,
-    save, load, fit, focus, onMeasured, history, beginRun, endRun, graph,
+    save, load, history, beginRun, endRun, graph,
     change, rename, patchWorkshop, openLegacy, closeLegacy, replaceGraph,
   };
 }

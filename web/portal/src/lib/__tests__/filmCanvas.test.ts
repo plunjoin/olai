@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   FILM_LIMITS, assignFilmBoard, composeFilmPrompt, connectFilm, createFilmProject, createStarterFilmProject, exportFilmGraph,
-  filmCraftLines, filmHeldReason, filmReferenceMotionNotes, filmRefs, filmShotsToGenerate, filmStoryPrompt, importFilmGraph, planFilmAssembly, planFilmGeneration, removeFilmNode, reorderFilmShot, settleFilmProject, shotReadyForGeneration, vacantFilmPosition, filmNodeStackHeight, filmShotsNeedReflow, reflowFilmShotStack,
+  filmCraftLines, filmHeldReason, filmReferenceMotionNotes, filmRefs, filmShotsToGenerate, filmStoryPrompt, importFilmGraph, planFilmAssembly, planFilmGeneration, removeFilmNode, reorderFilmShot, settleFilmProject, shotReadyForGeneration, vacantFilmPosition,
   type FilmNode,
 } from '../filmCanvas';
 
@@ -262,23 +262,6 @@ describe('film assembly plan', () => {
   });
 
 
-  it('reflows overlapping shot cards into a vertical stack', () => {
-    const first = { id: 'a', x: 72, y: 48, height: 400, kind: 'video' as const };
-    const second = { id: 'b', x: 72, y: 100, height: 400, kind: 'video' as const };
-    expect(filmShotsNeedReflow([
-      { x: first.x, y: first.y, height: first.height },
-      { x: second.x, y: second.y, height: second.height },
-    ])).toBe(true);
-    const moved = reflowFilmShotStack('film', [first, second, { id: 'film', x: 400, y: 48, height: 900, kind: 'film' }], [
-      { id: 'e1', from: 'a', to: 'film' },
-      { id: 'e2', from: 'b', to: 'film' },
-    ]);
-    expect(moved).not.toBeNull();
-    expect(moved![0]).toEqual({ id: 'a', x: 72, y: 48 });
-    expect(moved![1].y).toBeGreaterThanOrEqual(48 + filmNodeStackHeight(first) );
-    expect(FILM_LIMITS.boardShots).toBeGreaterThanOrEqual(36);
-  });
-
   it('opens a new canvas as two shots already connected to a film', () => {
     const project = createStarterFilmProject();
     const [first, second, film] = project.nodes;
@@ -289,6 +272,7 @@ describe('film assembly plan', () => {
     expect(film.x).toBeGreaterThanOrEqual(first.x + first.width);
     const third = vacantFilmPosition(project.nodes.map(item => ({ position: { x: item.x, y: item.y }, data: item })), undefined, 'video');
     expect(third.y).toBeGreaterThanOrEqual(second.y + second.height);
+    expect(FILM_LIMITS.boardShots).toBeGreaterThanOrEqual(36);
   });
 
   it('moves one shot earlier and leaves a text edge in place', () => {

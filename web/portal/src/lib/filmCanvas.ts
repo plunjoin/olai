@@ -203,7 +203,7 @@ const NODE_SIZE: Record<FilmNodeKind, { width: number; height: number }> = {
 export const PLACE_GAP = 48;
 
 /** 分镜纵向堆叠步长：取 NODE_SIZE、存盘 height、已渲染 dimensions 的最大值。 */
-export function filmNodeStackHeight(node: {
+function filmNodeStackHeight(node: {
   height?: number;
   dimensions?: { height?: number };
   data?: { height?: number; kind?: FilmNodeKind };
@@ -220,48 +220,6 @@ export function nextFilmShotAnchor(
   kind: FilmNodeKind = 'video',
 ): { x: number; y: number } {
   return { x: previous.x, y: previous.y + filmNodeStackHeight(previous, kind) + PLACE_GAP };
-}
-
-export function filmShotsNeedReflow(
-  shots: Array<{ x: number; y: number; height: number }>,
-  gap = PLACE_GAP,
-): boolean {
-  for (let i = 1; i < shots.length; i += 1) {
-    const prev = shots[i - 1];
-    const cur = shots[i];
-    if (Math.abs(prev.x - cur.x) > 80) continue;
-    if (cur.y + 0.5 < prev.y + prev.height + gap) return true;
-  }
-  return false;
-}
-
-/** 把连到同一成片的分镜按边序纵向排开，避免卡片重叠。已分开则返回 null。 */
-export function reflowFilmShotStack(
-  filmId: string,
-  layout: Array<{ id: string; x: number; y: number; height: number; kind: FilmNodeKind }>,
-  edges: FilmEdge[],
-): Array<{ id: string; x: number; y: number }> | null {
-  const order = edges.filter(edge => edge.to === filmId).map(edge => edge.from);
-  const byId = new Map(layout.map(node => [node.id, node]));
-  const shots = order
-    .map(id => byId.get(id))
-    .filter((node): node is { id: string; x: number; y: number; height: number; kind: FilmNodeKind } => !!node && node.kind === 'video');
-  if (shots.length < 2) return null;
-  const sized = shots.map(shot => ({
-    id: shot.id,
-    x: shot.x,
-    y: shot.y,
-    height: Math.max(shot.height, NODE_SIZE.video.height),
-  }));
-  if (!filmShotsNeedReflow(sized)) return null;
-  const x = sized[0].x;
-  let y = sized[0].y;
-  const next: Array<{ id: string; x: number; y: number }> = [];
-  for (const shot of sized) {
-    next.push({ id: shot.id, x, y });
-    y += shot.height + PLACE_GAP;
-  }
-  return next;
 }
 
 function newFilmId(prefix: string): string {
