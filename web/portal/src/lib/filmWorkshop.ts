@@ -346,29 +346,26 @@ export function shotElements(workshop: FilmWorkshop | undefined, elementIds: str
   return workshop.elements.filter(el => wanted.has(el.id));
 }
 
-/** 风格锁定 + 挂到本镜的角色/场景/道具/服装/剧情，写成提示词段落。 */
+/** 连戏锁 + 本镜挂接：只写全片风格，以及本镜挂上的角色/场景/道具/服装/剧情。不要把库里所有角色都写进每一镜。 */
 export function workshopPromptLines(workshop: FilmWorkshop | undefined, elementIds?: string[]): string[] {
   const lines: string[] = [];
   workshop = workshop ? absorbStyleBibleIntoLibrary(workshop) : workshop;
   const style = workshop?.styleBible;
   if (style?.artStyle?.trim()) {
-    lines.push(t('美术风格（全片锁定）：{value}', { value: style.artStyle.trim() }));
+    lines.push(t('连戏锁·美术风格（全片不变）：{value}', { value: style.artStyle.trim() }));
   }
   if (style?.palette?.trim()) {
-    lines.push(t('色调（全片锁定）：{value}', { value: style.palette.trim() }));
+    lines.push(t('连戏锁·色调（全片不变）：{value}', { value: style.palette.trim() }));
   }
-  // 全片角色外观 / 服装来自角色库、服装库条目（旧风格圣经文字已并入条目）。
-  const castLook = libraryAppearanceText(workshop);
-  if (castLook) lines.push(t('角色外观：{value}', { value: castLook }));
-  const castWear = libraryWardrobeText(workshop);
-  if (castWear) lines.push(t('服装：{value}', { value: castWear }));
-  for (const el of shotElements(workshop, elementIds)) {
-    const parts = [`${WORKSHOP_ELEMENT_LABELS[el.kind]}「${el.name}」`];
-    // 已在全片角色外观 / 服装里出现过的文字不再重复。
-    if (el.appearance?.trim() && !castLook.includes(el.appearance.trim())) parts.push(t('外观：{value}', { value: el.appearance.trim() }));
-    if (el.wardrobe?.trim() && !castWear.includes(el.wardrobe.trim())) parts.push(t('服装：{value}', { value: el.wardrobe.trim() }));
+  const mounted = shotElements(workshop, elementIds);
+  if (!mounted.length) return lines;
+  lines.push(t('连戏锁·本镜出场（外观跨镜保持不变）：'));
+  for (const el of mounted) {
+    const parts = [`${WORKSHOP_ELEMENT_LABELS[el.kind]}「${el.name || WORKSHOP_ELEMENT_LABELS[el.kind]}」`];
+    if (el.appearance?.trim()) parts.push(t('外观锁定：{value}', { value: el.appearance.trim() }));
+    if (el.wardrobe?.trim()) parts.push(t('服装锁定：{value}', { value: el.wardrobe.trim() }));
     if (el.description?.trim()) parts.push(el.description.trim());
-    lines.push(parts.join('\n'));
+    lines.push(parts.join('；'));
   }
   return lines;
 }
@@ -381,12 +378,10 @@ export function shotDialogueLines(node: FilmNode): string[] {
 }
 
 /**
- * 视频接口只能收 1 张参考图。多来源时按优先级收集后合成一张参考拼图：
- * 1. 本镜关键帧
- * 2. 连续模式且上一镜有 remote id 时不用图（走 extend_from）
- * 3. 上一镜末帧（usePreviousFrame）
- * 4. 挂接角色/服装的参考图（可多张，最多 3）
- * 5. 分镜挂载参考图或连线图片
+ * 视频接口只能收 1 张参考图。
+ * 连续动作（默认用上一镜末帧）：上一镜真实末帧单独作为起始画面，不与关键帧/设定图拼图。
+ * 普通硬切（关掉上一镜末帧）：不继承上一镜构图，按 关键帧 → 设定图 → 挂载图 收集；多张时才合成拼图。
+ * 连续长镜头且上一镜有远程任务 id 时走续写，不再传图。
  */
 export type FrameLayerKind = 'keyframe' | 'previous-frame' | 'element' | 'attachment';
 
@@ -416,11 +411,44 @@ export function collectVideoFrameLayers(options: {
   previousShot?: FilmNode | null;
   videoMode: 'chat' | 'task';
   extendFrom?: string;
-}): { extend?: boolean; layers: FrameLayer[]; note: string } {
+  /**
+   * 连续动作衔接策略：
+   * - continue-action（默认，用上一镜末帧）：末帧单独作为起始画面，不与关键帧/设定图拼成带字拼图
+   * - hard-cut：不继承上一镜构图，只用本镜关键帧/设定图/挂载图
+   */
+  continuityIntent?: 'continue-action' | 'hard-cut';
+}): { extend?: boolean; layers: FrameLayer[]; note: string; startAlone?: boolean } {
   const { node, workshop, attachedImages, edgeImages, previousShot, videoMode, extendFrom } = options;
   if (extendFrom && videoMode === 'task') {
     return { extend: true, layers: [], note: t('连续长镜头：沿用上一镜视频任务，不再另传参考图。') };
   }
+
+  const intent = options.continuityIntent
+    ?? (node.usePreviousFrame === false
+      ? 'hard-cut'
+      : (node.usePreviousFrame === true || workshop?.usePreviousFrame !== false)
+        ? 'continue-action'
+        : 'hard-cut');
+
+  // 连续动作：上一镜真实末帧单独作为下一镜起始画面（参考 LocalMiniDrama 尾帧衔接）。
+  // 角色/设定写进提示词，不再和末帧拼成带文字标签的拼图。
+  if (intent === 'continue-action' && previousShot && (previousShot.mediaUrl || previousShot.mediaBlob)) {
+    return {
+      layers: [{
+        kind: 'previous-frame',
+        frame: {
+          mediaUrl: previousShot.mediaUrl,
+          mediaBlob: previousShot.mediaBlob,
+          title: previousShot.title || t('上一镜'),
+        },
+        label: t('上一镜末帧'),
+        captureLastFrame: true,
+      }],
+      startAlone: true,
+      note: t('本镜使用上一镜真实末帧作为起始画面（连续动作衔接；角色与设定已写入提示词，不再拼成参考拼图）。'),
+    };
+  }
+
   const layers: FrameLayer[] = [];
   if (node.keyframeUrl || node.keyframeBlob) {
     layers.push({
@@ -429,17 +457,7 @@ export function collectVideoFrameLayers(options: {
       label: t('关键帧'),
     });
   }
-  const usePrev = node.usePreviousFrame === false
-    ? false
-    : (node.usePreviousFrame === true || workshop?.usePreviousFrame !== false);
-  if (usePrev && previousShot && (previousShot.mediaUrl || previousShot.mediaBlob)) {
-    layers.push({
-      kind: 'previous-frame',
-      frame: { mediaUrl: previousShot.mediaUrl, mediaBlob: previousShot.mediaBlob, title: previousShot.title || t('上一镜') },
-      label: t('上一镜末帧'),
-      captureLastFrame: true,
-    });
-  }
+  // 硬切：不加入上一镜末帧，避免强行继承上一镜构图。
   const linked = shotElements(workshop, node.elementIds).filter(el => el.referenceUrl || el.referenceBlob);
   for (const el of linked.slice(0, MAX_ELEMENT_REF_LAYERS)) {
     layers.push({
@@ -460,7 +478,6 @@ export function collectVideoFrameLayers(options: {
   if (layers.length === 1) {
     const only = layers[0];
     if (only.kind === 'keyframe') return { layers, note: t('本镜使用关键帧作为参考图。') };
-    if (only.kind === 'previous-frame') return { layers, note: t('本镜使用上一镜末帧作参考。') };
     if (only.kind === 'element') return { layers, note: t('本镜使用角色/元素参考图。') };
     return { layers, note: t('本镜使用挂载参考图。') };
   }

@@ -7,6 +7,17 @@
       </button>
     </header>
 
+    <details class="studio-guide">
+      <summary>{{ t('使用指引') }}</summary>
+      <ol class="studio-guide-steps">
+        <li>{{ t('在顶部打开「设计稿」，写下一句话创意，点「根据创意生成脚本和风格」。') }}</li>
+        <li>{{ t('到左边角色库，为每个角色生成或上传设定图。') }}</li>
+        <li>{{ t('在设计稿里点「按脚本生成分镜清单」，或选中成片后点「拆成这些分镜」。分镜会出现在左边列表。') }}</li>
+        <li>{{ t('选中分镜后，在右边改提示词和关键帧，再逐个生成这一段。') }}</li>
+        <li>{{ t('分镜视频齐了，中间时间轴会自动合成成片。可在那里调整顺序、裁切、字幕和配乐。') }}</li>
+      </ol>
+    </details>
+
     <ol v-if="shots.length" class="studio-shot-list">
       <li v-for="(shot, index) in shots" :key="shot.id">
         <button
@@ -32,6 +43,18 @@
       <strong>{{ t('成片') }}</strong>
       <span>{{ filmSummary }}</span>
     </button>
+
+    <div v-if="film && shots.length" class="studio-shot-batch">
+      <button type="button" class="is-primary" :disabled="busy || !missingCount" @click="emit('generateMissing')">
+        {{ t('按顺序生成缺失分镜') }}
+        <span v-if="missingCount" class="studio-shot-batch-count">{{ missingCount }}</span>
+      </button>
+      <button type="button" :disabled="busy || !failedCount" @click="emit('retryFailed')">
+        {{ t('重试失败分镜') }}
+        <span v-if="failedCount" class="studio-shot-batch-count">{{ failedCount }}</span>
+      </button>
+      <p v-if="batchHint" class="studio-hint">{{ batchHint }}</p>
+    </div>
   </section>
 </template>
 
@@ -47,18 +70,25 @@ const props = withDefaults(defineProps<{
   selectedId?: string;
   filmSelected?: boolean;
   busy?: boolean;
+  batchHint?: string;
 }>(), {
   film: null,
   selectedId: '',
   filmSelected: false,
   busy: false,
+  batchHint: '',
 });
 
 const emit = defineEmits<{
   select: [shotId: string];
   selectFilm: [];
   addShot: [];
+  generateMissing: [];
+  retryFailed: [];
 }>();
+
+const missingCount = computed(() => props.shots.filter(shot => !shot.mediaUrl && !shot.mediaBlob).length);
+const failedCount = computed(() => props.shots.filter(shot => shot.status === 'failed').length);
 
 function shotDuration(shot: FilmNode) {
   const hasMedia = !!(shot.mediaUrl || shot.mediaBlob);

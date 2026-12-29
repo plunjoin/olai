@@ -9,6 +9,9 @@
         <button type="button" :disabled="busy || !selected || selected.index === shots.length" @click="move(1)">
           {{ t('后移') }}<ChevronRight :size="14" />
         </button>
+        <button type="button" :disabled="busy || !selected" @click="emit('remove', selected!.node.id)">
+          <Trash2 :size="14" />{{ t('删除分镜') }}
+        </button>
         <button type="button" :disabled="busy || !hasDialogue" @click="emit('exportSrt')">{{ t('导出字幕') }}</button>
       </div>
     </header>
@@ -99,7 +102,7 @@
 
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
-import { ChevronLeft, ChevronRight, Clapperboard } from 'lucide-vue-next';
+import { ChevronLeft, ChevronRight, Clapperboard, Trash2 } from 'lucide-vue-next';
 import { filmShotSpan, type FilmAssemblyShot, type FilmEdge, type FilmNode } from '../../lib/filmCanvas';
 import { t } from '../../lib/i18n';
 

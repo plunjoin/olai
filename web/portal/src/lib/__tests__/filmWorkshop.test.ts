@@ -15,22 +15,27 @@ function node(id: string, kind: FilmNode['kind'], extra: Partial<FilmNode> = {})
 }
 
 describe('film workshop library', () => {
-  it('writes style lock and character wardrobe into prompt lines', () => {
+  it('writes continuity lock for mounted character only', () => {
     const workshop = emptyWorkshop();
     workshop.styleBible = {
-      appearance: '短发女孩',
-      wardrobe: '黄雨衣',
+      appearance: '',
+      wardrobe: '',
       artStyle: '日系漫画赛璐璐',
       palette: '冷青霓虹',
     };
     const character = createWorkshopElement('character', '阿雨');
     character.appearance = '黑短发';
     character.wardrobe = '黄色雨衣';
-    workshop.elements = [character];
+    const other = createWorkshopElement('character', '路人甲');
+    other.appearance = '不该出现在本镜';
+    workshop.elements = [character, other];
     const lines = workshopPromptLines(workshop, [character.id]);
-    expect(lines.join('\n')).toContain('日系漫画赛璐璐');
-    expect(lines.join('\n')).toContain('黄色雨衣');
-    expect(lines.join('\n')).toContain('阿雨');
+    const text = lines.join('\n');
+    expect(text).toContain('日系漫画赛璐璐');
+    expect(text).toContain('黄色雨衣');
+    expect(text).toContain('阿雨');
+    expect(text).not.toContain('路人甲');
+    expect(text).not.toContain('不该出现在本镜');
   });
 
   it('composeFilmPrompt includes dialogue and style lock', () => {
@@ -47,7 +52,7 @@ describe('film workshop library', () => {
     expect(prompt).toContain('女孩推开旧木门');
   });
 
-  it('prefers keyframe over previous frame and character reference', () => {
+  it('continuous action uses previous last frame alone even when keyframe exists', () => {
     const workshop = emptyWorkshop();
     workshop.usePreviousFrame = true;
     const character = createWorkshopElement('character', '阿雨');
@@ -68,7 +73,18 @@ describe('film workshop library', () => {
       previousShot: previous,
       videoMode: 'task',
     });
-    expect(picked.kind).toBe('keyframe');
+    expect(picked.kind).toBe('previous-frame');
+    const collected = collectVideoFrameLayers({
+      node: shot,
+      workshop,
+      attachedImages: [],
+      edgeImages: [],
+      previousShot: previous,
+      videoMode: 'task',
+    });
+    expect(collected.layers.map(layer => layer.kind)).toEqual(['previous-frame']);
+    expect(collected.startAlone).toBe(true);
+    expect(collected.note).toContain('真实末帧');
   });
 
   it('uses previous frame when no keyframe', () => {
@@ -87,18 +103,17 @@ describe('film workshop library', () => {
     expect(picked.kind).toBe('previous-frame');
   });
 
-
-  it('collects keyframe, previous frame and character into layers for a reference sheet', () => {
+  it('hard cut ignores previous frame and may compose keyframe with character sheet', () => {
     const workshop = emptyWorkshop();
-    workshop.usePreviousFrame = true;
+    workshop.usePreviousFrame = false;
     const character = createWorkshopElement('character', '阿雨');
     character.referenceUrl = '/api/media/12345678-1234-1234-1234-123456789abc';
     workshop.elements = [character];
     const shot = node('s2', 'video', {
       keyframeUrl: '/api/media/aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee',
       elementIds: [character.id],
-      usePreviousFrame: true,
-      prompt: '下一镜',
+      usePreviousFrame: false,
+      prompt: '换场硬切',
     });
     const previous = node('s1', 'video', { mediaUrl: '/api/media/11111111-2222-3333-4444-555555555555' });
     const collected = collectVideoFrameLayers({
@@ -108,9 +123,10 @@ describe('film workshop library', () => {
       edgeImages: [],
       previousShot: previous,
       videoMode: 'task',
+      continuityIntent: 'hard-cut',
     });
     expect(collected.extend).toBeFalsy();
-    expect(collected.layers.map(layer => layer.kind)).toEqual(['keyframe', 'previous-frame', 'element']);
+    expect(collected.layers.map(layer => layer.kind)).toEqual(['keyframe', 'element']);
     expect(collected.note).toContain('拼图');
   });
 
@@ -183,5 +199,32 @@ describe('style bible appearance / wardrobe land in the library', () => {
     expect(ws.elements).toHaveLength(1);
     expect(ws.elements?.[0].appearance).toBe('银发');
     expect(ws.elements?.[0].referenceUrl).toBe('/api/media/abc');
+  });
+});
+
+describe('continuous shot fallback uses previous last frame', () => {
+  it('forces the previous last frame even when the previous-frame switch is off', () => {
+    const workshop = emptyWorkshop();
+    workshop.usePreviousFrame = false;
+    const shot = node('s2', 'video', { prompt: '接着走', usePreviousFrame: false });
+    const previous = node('s1', 'video', { mediaUrl: '/api/media/11111111-2222-3333-4444-555555555555' });
+    const film = node('film', 'film');
+    const nodes = [previous, shot, film];
+    const edges = [
+      { id: 'e1', from: 's1', to: 'film' },
+      { id: 'e2', from: 's2', to: 'film' },
+    ];
+    const normal = planFilmGeneration(shot, nodes, edges, 'task', workshop);
+    expect(normal.ok).toBe(true);
+    if (normal.ok && normal.kind === 'video') {
+      expect(normal.capturePreviousFrame).toBeFalsy();
+    }
+    const forced = planFilmGeneration(shot, nodes, edges, 'task', workshop, undefined, true);
+    expect(forced.ok).toBe(true);
+    if (forced.ok && forced.kind === 'video') {
+      expect(forced.capturePreviousFrame).toBe(true);
+      expect(forced.frames?.length).toBe(1);
+      expect(forced.composeSheet).toBeFalsy();
+    }
   });
 });

@@ -1,13 +1,101 @@
 <template>
-  <section class="studio-card studio-detail" :aria-label="t('分镜详情')">
+  <section class="studio-card studio-detail" :aria-label="filmSelected ? t('成片设置') : t('分镜详情')">
     <header class="studio-card-head">
-      <h2>{{ t('分镜详情') }}</h2>
-      <span v-if="shot" class="studio-card-sub">{{ shotNumber ? t('分镜 {index}', { index: shotNumber }) : '' }}</span>
+      <h2>{{ filmSelected ? t('成片设置') : t('分镜详情') }}</h2>
+      <div v-if="shot" class="studio-detail-head-actions">
+        <span class="studio-card-sub">{{ shotNumber ? t('分镜 {index}', { index: shotNumber }) : '' }}</span>
+        <button type="button" class="studio-icon-btn" :aria-label="t('重命名')" :title="t('重命名')" :disabled="busy" @click="emit('rename', shot.id)">
+          <Pencil :size="14" aria-hidden="true" />
+        </button>
+      </div>
+      <span v-else-if="filmSelected && film" class="studio-card-sub">{{ film.title || t('成片') }}</span>
     </header>
 
-    <p v-if="!shot" class="studio-empty">{{ t('左边选一个分镜，这里可以改提示词、景别、对白和关键帧。') }}</p>
+    <template v-if="filmSelected && film">
+      <label class="studio-field">
+        <span>{{ t('这条片子讲什么') }}</span>
+        <textarea
+          :value="film.content"
+          rows="3"
+          maxlength="8000"
+          :placeholder="t('一句话讲完整条片子。拆分镜只填提示词，不会开始生成。')"
+          @input="patchFilm({ content: inputValue($event) })"
+        />
+      </label>
+
+      <div class="studio-field-row">
+        <label class="studio-field">
+          <span>{{ t('目标时长') }}</span>
+          <input
+            type="number"
+            min="6"
+            :max="FILM_LIMITS.targetSeconds.max"
+            step="1"
+            :value="film.params.targetSeconds ?? 16"
+            :aria-label="t('目标时长（秒）')"
+            :disabled="busy"
+            @change="setTargetSeconds"
+          />
+        </label>
+        <label class="studio-field">
+          <span>{{ t('生成模型') }}</span>
+          <Select
+            :model-value="film.params.modelId || ''"
+            :aria-label="t('选择生成模型')"
+            :options="modelOptions"
+            :disabled="busy"
+            @update:model-value="setModel"
+          />
+        </label>
+      </div>
+
+      <div class="studio-field">
+        <span>{{ t('成片比例') }}</span>
+        <div class="studio-inline-actions">
+          <button
+            v-for="ratio in FILM_VIDEO_RATIOS"
+            :key="ratio"
+            type="button"
+            :aria-pressed="(film.params.ratio || '9:16') === ratio"
+            :disabled="busy"
+            @click="setFilmParam('ratio', ratio)"
+          >{{ ratio }}</button>
+        </div>
+      </div>
+
+      <div class="studio-inline-actions studio-film-board-actions">
+        <button type="button" class="is-primary" :disabled="busy || !canBoard" @click="emit('board', film.id)">
+          <Clapperboard :size="14" />{{ t('拆成这些分镜') }}
+        </button>
+        <button type="button" :disabled="busy || !hasScript" @click="emit('shotList')">
+          <Sparkles :size="14" />{{ t('按脚本生成分镜清单') }}
+        </button>
+      </div>
+      <p class="studio-hint">{{ t('按顺序拼成一段。顺序和裁切也在下方时间轴调整。') }}</p>
+      <p v-if="film.error" class="studio-error" role="status">{{ film.error }}</p>
+      <p v-if="film.status === 'running'" class="studio-hint" role="status">{{ t('正在合并成片…') }}</p>
+
+      <footer class="studio-detail-actions">
+        <button type="button" class="is-primary" :disabled="busy || !filmHasMedia" @click="emit('download', film.id)">
+          <Download :size="14" />{{ t('下载成片') }}
+        </button>
+      </footer>
+    </template>
+
+    <p v-else-if="!shot" class="studio-empty">{{ t('左边选一个分镜，这里可以改提示词、景别、对白和关键帧。') }}</p>
 
     <template v-else>
+      <label class="studio-field">
+        <span>{{ t('名称') }}</span>
+        <input
+          :value="shot.title"
+          maxlength="120"
+          :placeholder="t('分镜 {index}', { index: shotNumber || 1 })"
+          :disabled="busy"
+          @input="patch({ title: inputValue($event) })"
+        />
+      </label>
+
       <label class="studio-field">
         <span>{{ t('提示词') }}</span>
         <textarea
@@ -98,6 +186,7 @@
           <button type="button" :disabled="busy" @click="emit('uploadKeyframe', shot.id)">
             <Upload :size="13" />{{ shot.keyframeUrl || shot.keyframeBlob ? t('替换关键帧') : t('上传关键帧') }}
           </button>
+          <button v-if="shot.keyframeUrl || shot.keyframeBlob" type="button" :disabled="busy" @click="clearKeyframe">{{ t('清除') }}</button>
         </div>
         <div v-if="keyframePreview" class="studio-keyframe-preview">
           <img :src="keyframePreview" alt="" />
@@ -112,7 +201,7 @@
             :aria-pressed="shot.usePreviousFrame !== false"
             @click="shot.usePreviousFrame = shot.usePreviousFrame === false"
           >
-            <ImageIcon :size="13" />{{ t('用上一镜末帧作参考') }}
+            <ImageIcon :size="13" />{{ t('用上一镜真实末帧作起始画面') }}
           </button>
         </div>
         <div class="studio-inline-actions">
@@ -208,6 +297,7 @@
         <button type="button" :disabled="busy" @click="emit('upload', shot.id)"><Upload :size="14" />{{ t('上传视频') }}</button>
         <button type="button" :disabled="busy" @click="emit('duplicate', shot.id)"><Copy :size="14" />{{ t('复制分镜') }}</button>
         <button type="button" :disabled="busy || !hasMedia" @click="emit('download', shot.id)"><Download :size="14" />{{ t('下载') }}</button>
+        <button type="button" class="is-danger" :disabled="busy" @click="emit('remove', shot.id)"><Trash2 :size="14" />{{ t('删除分镜') }}</button>
       </footer>
     </template>
   </section>
@@ -215,7 +305,7 @@
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
-import { Copy, Download, Image as ImageIcon, LoaderCircle, Paperclip, Sparkles, Upload, X } from 'lucide-vue-next';
+import { Clapperboard, Copy, Download, Image as ImageIcon, LoaderCircle, Paperclip, Pencil, Sparkles, Trash2, Upload, X } from 'lucide-vue-next';
 import Select from '../ui/Select.vue';
 import { t } from '../../lib/i18n';
 import {
@@ -224,19 +314,31 @@ import {
 } from '../../lib/filmCanvas';
 import { WORKSHOP_ELEMENT_LABELS, type WorkshopElement } from '../../lib/filmWorkshop';
 
+type CatalogModel = { id: string; name: string };
+
 const props = withDefaults(defineProps<{
   shot: FilmNode | null;
+  film?: FilmNode | null;
+  filmSelected?: boolean;
   elements?: WorkshopElement[];
   busy?: boolean;
   keyframeRunning?: boolean;
   videoMode?: FilmVideoMode;
   shotNumber?: number;
+  videoModels?: CatalogModel[];
+  canBoard?: boolean;
+  hasScript?: boolean;
 }>(), {
+  film: null,
+  filmSelected: false,
   elements: () => [],
   busy: false,
   keyframeRunning: false,
   videoMode: 'chat',
   shotNumber: 0,
+  videoModels: () => [],
+  canBoard: false,
+  hasScript: false,
 });
 
 const emit = defineEmits<{
@@ -244,6 +346,10 @@ const emit = defineEmits<{
   upload: [nodeId: string];
   duplicate: [nodeId: string];
   download: [nodeId: string];
+  remove: [nodeId: string];
+  rename: [nodeId: string];
+  board: [nodeId: string];
+  shotList: [];
   generateKeyframe: [nodeId: string];
   uploadKeyframe: [nodeId: string];
   attachRef: [nodeId: string, kind: 'image' | 'video'];
@@ -252,11 +358,16 @@ const emit = defineEmits<{
 
 const labels = WORKSHOP_ELEMENT_LABELS;
 const resolutionOptions = FILM_VIDEO_RESOLUTIONS.map(value => ({ value, label: value }));
+const modelOptions = computed(() => [
+  { value: '', label: t('默认模型') },
+  ...props.videoModels.map(model => ({ value: model.id, label: model.name })),
+]);
 const durationLimits = computed(() => props.videoMode === 'task' ? FILM_LIMITS.taskSeconds : FILM_LIMITS.chatSeconds);
 const running = computed(() => props.shot?.status === 'running');
 const attachments = computed(() => (props.shot ? shotAttachments(props.shot) : []));
 const attachmentsFull = computed(() => attachments.value.length >= FILM_LIMITS.shotAttachments);
 const hasMedia = computed(() => !!(props.shot?.mediaUrl || props.shot?.mediaBlob));
+const filmHasMedia = computed(() => !!(props.film?.mediaUrl || props.film?.mediaBlob));
 
 function inputValue(event: Event) {
   return (event.target as HTMLInputElement | HTMLTextAreaElement).value;
@@ -265,9 +376,34 @@ function patch(partial: Partial<FilmNode>) {
   if (!props.shot) return;
   Object.assign(props.shot, partial);
 }
+function patchFilm(partial: Partial<FilmNode>) {
+  if (!props.film) return;
+  Object.assign(props.film, partial);
+}
 function setParam(key: 'ratio' | 'resolution', value: string) {
   if (!props.shot) return;
   props.shot.params = { ...props.shot.params, [key]: value };
+}
+function setFilmParam(key: 'ratio', value: string) {
+  if (!props.film) return;
+  props.film.params = { ...props.film.params, [key]: value };
+}
+function setModel(value: string) {
+  if (!props.film) return;
+  const next = { ...props.film.params };
+  if (props.videoModels.some(model => model.id === value)) next.modelId = value;
+  else delete next.modelId;
+  props.film.params = next;
+}
+function setTargetSeconds(event: Event) {
+  const input = event.target as HTMLInputElement;
+  const value = Number(input.value);
+  if (!props.film) return;
+  if (!Number.isInteger(value) || value < FILM_LIMITS.targetSeconds.min || value > FILM_LIMITS.targetSeconds.max) {
+    input.value = String(props.film.params.targetSeconds ?? 16);
+    return;
+  }
+  props.film.params = { ...props.film.params, targetSeconds: value };
 }
 function setDuration(event: Event) {
   const input = event.target as HTMLInputElement;
@@ -305,6 +441,13 @@ function toggleElement(id: string) {
 function patchAttachment(id: string, partial: Partial<FilmShotAttachment>) {
   if (!props.shot) return;
   props.shot.attachments = attachments.value.map(item => item.id === id ? { ...item, ...partial } : item);
+}
+function clearKeyframe() {
+  if (!props.shot) return;
+  props.shot.keyframeUrl = undefined;
+  props.shot.keyframeBlob = undefined;
+  props.shot.keyframeStatus = undefined;
+  props.shot.keyframeError = undefined;
 }
 
 const keyframeObjectUrl = ref('');

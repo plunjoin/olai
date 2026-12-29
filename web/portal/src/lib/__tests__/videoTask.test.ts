@@ -43,4 +43,22 @@ describe('pollTaskVideo', () => {
     await expect(pollTaskVideo({}, { request, videoContent })).rejects.toThrow('未返回视频任务 ID');
     expect(request).not.toHaveBeenCalled();
   });
+
+  it('retries the same task id after a transient 502 instead of giving up', async () => {
+    const responses = [
+      new Response('bad gateway', { status: 502 }),
+      new Response(JSON.stringify({ status: 'completed' }), { status: 200 }),
+    ];
+    const request = vi.fn(async () => responses.shift() || new Response(JSON.stringify({ status: 'completed' }), { status: 200 }));
+    const videoContent = vi.fn(async () => new Blob(['ok'], { type: 'video/mp4' }));
+    const blob = await pollTaskVideo({ id: 'vid-502' }, { request, videoContent }, undefined, {
+      intervalMs: 1,
+      maxAttempts: 10,
+      transientRetries: 2,
+    });
+    expect(await blob.text()).toBe('ok');
+    expect(request.mock.calls.every(call => call[0] === 'videos/vid-502')).toBe(true);
+    expect(request.mock.calls.length).toBeGreaterThanOrEqual(2);
+    expect(videoContent).toHaveBeenCalledTimes(1);
+  });
 });

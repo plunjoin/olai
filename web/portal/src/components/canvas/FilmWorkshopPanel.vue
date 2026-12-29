@@ -6,6 +6,19 @@
     </header>
 
     <section class="film-workshop-section">
+      <details class="film-workshop-guide" open>
+        <summary>{{ t('使用指引') }}</summary>
+        <ol class="film-guide-steps">
+          <li>{{ t('在顶部打开「设计稿」，写下一句话创意，点「根据创意生成脚本和风格」。') }}</li>
+          <li>{{ t('到左边角色库，为每个角色生成或上传设定图。') }}</li>
+          <li>{{ t('在设计稿里点「按脚本生成分镜清单」，或选中成片后点「拆成这些分镜」。分镜会出现在左边列表。') }}</li>
+          <li>{{ t('选中分镜后，在右边改提示词和关键帧，再逐个生成这一段。') }}</li>
+          <li>{{ t('分镜视频齐了，中间时间轴会自动合成成片。可在那里调整顺序、裁切、字幕和配乐。') }}</li>
+        </ol>
+      </details>
+    </section>
+
+    <section class="film-workshop-section">
       <h3>{{ t('剧情') }}</h3>
       <label class="film-workshop-field">
         <span>{{ t('一句话创意') }}</span>
@@ -83,11 +96,11 @@
       <h3>{{ t('连续性') }}</h3>
       <label class="film-workshop-check">
         <input type="checkbox" :checked="!!local.useContinuousShot" @change="patch({ useContinuousShot: inputChecked($event) })" />
-        <span>{{ t('连续长镜头（task 模式用 extend_from 衔接上一镜）') }}</span>
+        <span>{{ t('连续长镜头（接着上一镜继续生成，让动作连下去）') }}</span>
       </label>
       <label class="film-workshop-check">
         <input type="checkbox" :checked="local.usePreviousFrame !== false" @change="patch({ usePreviousFrame: inputChecked($event) })" />
-        <span>{{ t('默认用上一镜末帧作本镜参考图') }}</span>
+        <span>{{ t('默认用上一镜真实末帧作为下一镜起始画面（连续动作）') }}</span>
       </label>
       <label class="film-workshop-check">
         <input type="checkbox" :checked="local.includeSubtitles !== false" @change="patch({ includeSubtitles: inputChecked($event) })" />
@@ -329,4 +342,27 @@ onBeforeUnmount(() => {
 @media (max-width: 960px) {
   .film-workshop-panel { width: 100%; max-height: 42dvh; border-right: 0; border-bottom: 1px solid #e6e4ef; }
 }
+
+.film-workshop-guide {
+  border: 1px solid #e6e4ef;
+  border-radius: 10px;
+  background: #fff;
+  padding: 8px 10px;
+}
+.film-workshop-guide summary {
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text-primary, #1d1b24);
+}
+.film-guide-steps {
+  margin: 8px 0 0;
+  padding-left: 18px;
+  display: grid;
+  gap: 6px;
+  color: var(--text-secondary, #6b6578);
+  font-size: 12px;
+  line-height: 1.45;
+}
+.film-guide-steps li { margin: 0; }
 </style>
