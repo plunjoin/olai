@@ -330,3 +330,91 @@
 button.is-danger {
   color: #a93227;
 }
+
+/* 分镜列表：按顺序生成 / 重试失败 */
+.studio-shot-batch {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--studio-border, #eeecf4);
+}
+.studio-shot-batch > button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 36px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--studio-border, #ddd8e8);
+  background: #fff;
+  font-size: 13px;
+  line-height: 1.3;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.studio-shot-batch > button.is-primary {
+  background: var(--studio-primary, #5b4bdb);
+  border-color: var(--studio-primary, #5b4bdb);
+  color: #fff;
+}
+.studio-shot-batch > button:disabled {
+  opacity: .5;
+  cursor: not-allowed;
+}
+.studio-shot-batch-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 1.4em;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: rgba(0,0,0,.08);
+  font-size: 12px;
+}
+.studio-shot-batch > button.is-primary .studio-shot-batch-count {
+  background: rgba(255,255,255,.22);
+}
+.studio-shot-batch .studio-hint {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--studio-muted, #6b6578);
+}
+
+.studio-qc { margin-top: 0; }
+.studio-qc-list {
+  margin: 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 13px;
+  line-height: 1.45;
+}
+.studio-qc-pair { margin-top: 12px; }
+.studio-qc-pair-title { margin: 0 0 8px; font-size: 13px; font-weight: 600; }
+.studio-qc-frames {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 10px;
+}
+.studio-qc-frames figure { margin: 0; min-width: 0; }
+.studio-qc-frames img {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: 220px;
+  object-fit: contain;
+  background: #111;
+  border-radius: 8px;
+}
+.studio-qc-frames figcaption {
+  margin-top: 4px;
+  font-size: 12px;
+  color: var(--studio-muted, #6b6578);
+  text-align: center;
+}

@@ -57,9 +57,12 @@
           :selected-id="selectedShotId"
           :film-selected="filmSelected"
           :busy="busy"
+          :batch-hint="batchHint"
           @select="selectShot"
           @select-film="selectFilm"
           @add-shot="addShotToFilm"
+          @generate-missing="generateMissingShots"
+          @retry-failed="() => activeFilm && retryFailedShots(activeFilm.id)"
         />
         <FilmLibraryPanel
           :workshop="workshop"
@@ -124,6 +127,27 @@
           @select="selectShot"
           @select-film="selectFilm"
         />
+        <section v-if="qcNotices.length || qcPairs.length" class="studio-card studio-qc" :aria-label="t('成片检查')">
+          <header class="studio-card-head">
+            <h2>{{ t('成片检查') }}</h2>
+          </header>
+          <ul v-if="qcNotices.length" class="studio-qc-list">
+            <li v-for="(item, index) in qcNotices" :key="index">{{ item }}</li>
+          </ul>
+          <div v-for="pair in qcPairs" :key="pair.shotId" class="studio-qc-pair">
+            <p class="studio-qc-pair-title">{{ pair.label }}</p>
+            <div class="studio-qc-frames">
+              <figure>
+                <img :src="pair.previousUrl" :alt="t('上一镜末帧')" />
+                <figcaption>{{ t('上一镜末帧') }}</figcaption>
+              </figure>
+              <figure>
+                <img :src="pair.currentUrl" :alt="t('本镜首帧')" />
+                <figcaption>{{ t('本镜首帧') }}</figcaption>
+              </figure>
+            </div>
+          </div>
+        </section>
       </main>
 
       <aside class="studio-column studio-column-right">
@@ -164,10 +188,13 @@ import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
 import { ChevronDown, FileText, FolderOpen, Play, Redo2, Undo2 } from 'lucide-vue-next';
 import { t } from '../lib/i18n';
 import { useVideoCanvasStore } from '../lib/videoCanvasStore';
-import { FILM_LIMITS, assignFilmBoard, createFilmNode, filmFedBy, filmRefs, filmShotSpan, newFilmAttachmentId, newFilmEdgeId, nextFilmShotAnchor, planFilmAssembly, planFilmGeneration, reorderFilmShot, shotAttachments, vacantFilmPosition, type FilmBoardShot, type FilmNode, type FilmShotAttachment } from '../lib/filmCanvas';
+import { FILM_LIMITS, assignFilmBoard, createFilmNode, filmFedBy, filmRefs, filmShotSpan, filmShotsToGenerate, newFilmAttachmentId, newFilmEdgeId, nextFilmShotAnchor, planFilmAssembly, planFilmGeneration, previousFilmShot, reorderFilmShot, shotAttachments, shotLibraryGate, checkShotDurationSum, vacantFilmPosition, type FilmBoardShot, type FilmNode, type FilmShotAttachment } from '../lib/filmCanvas';
 import { analyzeReferenceVideo } from '../lib/filmRefAnalyze';
 import { base64Blob, generateAudio, generateImage, generateVideo, mediaOutputs, publicServiceError, request, videoContent } from '../lib/api';
 import { pollTaskVideo } from '../lib/videoTask';
+import {
+  buildShotQcIssues, checkAssembledDuration, resolveContinuousExtend, sampleShotFrames, storyBeatCoverage,
+} from '../lib/filmContinuity';
 import { uploadMedia, registerStoredBlob } from '../lib/mediaStorage';
 import { assembleWorkflowVideo, exportWorkflowSRT } from '../lib/workflowAssemble';
 import {
@@ -208,6 +235,10 @@ const scriptNotice = ref('');
 const keyframeRunningIds = ref<string[]>([]);
 const designOpen = ref(false);
 const selectedShotId = ref('');
+const batchHint = ref('');
+const qcNotices = ref<string[]>([]);
+const qcPairs = ref<Array<{ shotId: string; label: string; previousUrl: string; currentUrl: string }>>([]);
+
 const previewEl = ref<HTMLVideoElement | null>(null);
 const busy = computed(() => !!running.value || !!uploadingId.value);
 function graphNodes() { return nodes.value.map(n => n.data as FilmNode); }
@@ -407,7 +438,18 @@ async function boardFilm(id: string) {
     }
     if (assignment.clear.length) flow.removeNodes(assignment.clear);
     film.status = 'success';
-    film.error = board.capped ? t('画布节点将满，已写入 {count} 段分镜。还可再拆一次继续往后。', { count: allShots.length }) : '';
+    const durationCheck = checkShotDurationSum(
+      assignment.write.map(item => ({ params: { duration: item.seconds } })).concat(
+        assignment.add.map(item => ({ params: { duration: item.seconds } })),
+      ),
+      film.params.targetSeconds ?? 16,
+    );
+    const durationNote = durationCheck.ok ? '' : durationCheck.message;
+    film.error = [
+      board.capped ? t('画布节点将满，已写入 {count} 段分镜。还可再拆一次继续往后。', { count: allShots.length }) : '',
+      durationNote,
+    ].filter(Boolean).join(' ');
+    if (durationNote) notify(durationNote);
   } catch (error) {
     if (!controller.signal.aborted) {
       film.status = 'failed';
@@ -463,10 +505,10 @@ async function ensureReferenceAnalyses(node: FilmNode, signal: AbortSignal) {
     ref.node.analysis = await analyzeReferenceVideo(ref.node.mediaBlob || ref.node.mediaUrl!, { note: ref.node.content, signal });
   }
 }
-async function executeNode(node: FilmNode, signal: AbortSignal, extendFrom?: string) {
+async function executeNode(node: FilmNode, signal: AbortSignal, extendFrom?: string, forcePreviousFrame?: boolean) {
   if (node.kind === 'video') await ensureReferenceAnalyses(node, signal);
   const workshop = active.value.workshop;
-  const plan = planFilmGeneration(node, graphNodes(), graphEdges(), shotMode(node), workshop, extendFrom);
+  const plan = planFilmGeneration(node, graphNodes(), graphEdges(), shotMode(node), workshop, extendFrom, forcePreviousFrame);
   if (!plan.ok) throw new Error(plan.reason);
   if (plan.kind === 'image') {
     const refsBlobs = await Promise.all(plan.references.map(item => item.mediaBlob || fetch(item.mediaUrl!, { signal }).then(response => response.blob())));
@@ -516,14 +558,20 @@ async function executeNode(node: FilmNode, signal: AbortSignal, extendFrom?: str
         frameBlob = layerBlobs[0].blob;
       }
     }
+    // 对话模式的视频接口不收参考图，带上会被判为无效。任务模式才上传参考图。
     const inputImage = mode === 'task' ? frameBlob : undefined;
+    if (mode === 'chat') {
+      const chatNote = t('当前对话模式不会使用参考图，本镜只按提示词生成。');
+      progress.value = chatNote;
+      batchHint.value = chatNote;
+    }
     const response = await generateVideo({
       prompt: plan.prompt,
-      options: plan.extendFrom
+      options: plan.extendFrom && mode === 'task'
         ? { aspect_ratio: plan.ratio, resolution: plan.resolution }
         : { aspect_ratio: plan.ratio, seconds: plan.seconds, resolution: plan.resolution },
       inputImage,
-      extendFrom: plan.extendFrom,
+      extendFrom: mode === 'task' ? plan.extendFrom : undefined,
       signal,
       context: alias ? { modelId: alias } : undefined,
     });
@@ -550,10 +598,97 @@ async function executeNode(node: FilmNode, signal: AbortSignal, extendFrom?: str
   node.status = 'success';
   node.error = '';
 }
+
+async function mediaSourceOf(node: FilmNode | undefined | null): Promise<Blob | string | undefined> {
+  if (!node) return undefined;
+  if (node.mediaBlob instanceof Blob) return node.mediaBlob;
+  if (node.mediaUrl) return node.mediaUrl;
+  return undefined;
+}
+
+async function inspectGeneratedShot(node: FilmNode, signal?: AbortSignal) {
+  if (node.kind !== 'video' || !(node.mediaBlob || node.mediaUrl)) return;
+  const previous = previousFilmShot(node.id, graphNodes(), graphEdges());
+  const index = shots.value.findIndex(shot => shot.id === node.id) + 1;
+  const shotIndex = Math.max(1, index);
+  let pixelSample: { edgeBrightness?: number; centerDelta?: number } | undefined;
+  let pair: { shotId: string; label: string; previousUrl: string; currentUrl: string } | undefined;
+  try {
+    const current = await mediaSourceOf(node);
+    const prevSource = await mediaSourceOf(previous);
+    if (current) {
+      const sampled = await sampleShotFrames({ current, previous: prevSource, signal });
+      pixelSample = { edgeBrightness: sampled.edgeBrightness, centerDelta: sampled.centerDelta };
+      if (sampled.previousLastFrame) {
+        pair = {
+          shotId: node.id,
+          label: t('分镜 {index}', { index: shotIndex }),
+          previousUrl: URL.createObjectURL(sampled.previousLastFrame),
+          currentUrl: URL.createObjectURL(sampled.firstFrame),
+        };
+      }
+    }
+  } catch {
+    qcNotices.value = [...qcNotices.value, t('分镜 {index} 的画面抽帧没有完成，请手动对照上一镜末帧和本镜首帧。', { index: shotIndex })];
+  }
+  const issues = buildShotQcIssues({ shot: node, previous, shotIndex, pixelSample });
+  const messages = issues.map(item => item.message);
+  messages.push(t('分镜 {index} 的乱码或烧字无法自动可靠识别，请并排查看上一镜末帧和本镜首帧。', { index: shotIndex }));
+  qcNotices.value = [...qcNotices.value, ...messages];
+  if (pair) {
+    const old = qcPairs.value.find(item => item.shotId === node.id);
+    if (old) {
+      URL.revokeObjectURL(old.previousUrl);
+      URL.revokeObjectURL(old.currentUrl);
+    }
+    qcPairs.value = [...qcPairs.value.filter(item => item.shotId !== node.id), pair];
+  }
+}
+
+async function resolveShotExtend(node: FilmNode): Promise<{ extendFrom?: string; note: string; forcePreviousFrame: boolean }> {
+  const workshop = workshopOf(active.value);
+  const mode = shotMode(node);
+  const previous = previousFilmShot(node.id, graphNodes(), graphEdges());
+  const resolved = resolveContinuousExtend({
+    useContinuousShot: !!workshop.useContinuousShot,
+    videoMode: mode,
+    previousRemoteId: previous?.videoRemoteId,
+  });
+  const previousHasVideo = !!(previous?.mediaUrl || previous?.mediaBlob);
+  let note = resolved.note;
+  let forcePreviousFrame = false;
+  if (resolved.fallbackToPreviousFrame) {
+    if (mode === 'chat') {
+      note = t('当前对话模式不会使用参考图，连续长镜头也不能续写，本镜只按提示词生成。');
+    } else if (previousHasVideo) {
+      forcePreviousFrame = true;
+      note = t('当前模式或模型不能续写长镜头，已改用上一镜真实末帧作为本镜起始画面。');
+    } else {
+      note = t('当前模式或模型不能续写长镜头，且上一镜还没有视频，无法改用上一镜末帧。');
+    }
+  }
+  if (note) batchHint.value = note;
+  return { extendFrom: resolved.extendFrom, note, forcePreviousFrame };
+}
+
+async function confirmLibraryGate(node: FilmNode): Promise<boolean> {
+  if (node.kind !== 'video') return true;
+  const gate = shotLibraryGate(node, workshopOf(active.value));
+  if (!gate.block) return true;
+  return confirmAction(
+    t('库挂接未完成'),
+    gate.message + '\n\n' + t('仍要继续生成本镜吗？建议先去左边角色库创建角色和场景并生成设定图。'),
+    t('仍然生成'),
+    false,
+  );
+}
+
 async function runNode(id: string) {
   const node = nodes.value.find(item => item.id === id)?.data as FilmNode | undefined;
   if (!node || node.kind === 'film' || busy.value) return;
-  const plan = planFilmGeneration(node, graphNodes(), graphEdges(), shotMode(node), active.value.workshop);
+  if (!(await confirmLibraryGate(node))) return;
+  const { extendFrom, forcePreviousFrame } = await resolveShotExtend(node);
+  const plan = planFilmGeneration(node, graphNodes(), graphEdges(), shotMode(node), active.value.workshop, extendFrom, forcePreviousFrame);
   if (!plan.ok) { node.status = 'failed'; node.error = plan.reason; return; }
   const controller = new AbortController();
   running.value = controller;
@@ -561,7 +696,8 @@ async function runNode(id: string) {
   node.error = '';
   beginRun();
   try {
-    await executeNode(node, controller.signal);
+    await executeNode(node, controller.signal, extendFrom, forcePreviousFrame);
+    if (node.kind === 'video') await inspectGeneratedShot(node, controller.signal);
   } catch (error) {
     if (!controller.signal.aborted) {
       node.status = 'failed';
@@ -570,6 +706,57 @@ async function runNode(id: string) {
   } finally {
     endRun();
     if (running.value === controller) running.value = null;
+    const film = filmFedBy(node.id, graphNodes(), graphEdges());
+    if (film) scheduleAutoAssemble(film.id);
+  }
+}
+
+/** 按成片顺序生成还没有视频的分镜，好让上一镜末帧交给下一镜。某一镜失败时保留已完成的。 */
+async function generateMissingShots() {
+  const film = activeFilm.value;
+  if (!film || busy.value) return;
+  const missing = filmShotsToGenerate(film, graphNodes(), graphEdges());
+  if (!missing.length) {
+    notify(t('没有可生成的缺失分镜。先写好提示词或挂上参考。'));
+    return;
+  }
+  const controller = new AbortController();
+  running.value = controller;
+  beginRun();
+  batchHint.value = t('正在按顺序生成缺失分镜…');
+  try {
+    for (let i = 0; i < missing.length; i++) {
+      const shot = missing[i];
+      if (controller.signal.aborted) break;
+      // 重新取节点，避免闭包里的旧引用
+      const live = nodes.value.find(item => item.id === shot.id)?.data as FilmNode | undefined;
+      if (!live || live.mediaUrl || live.mediaBlob) continue;
+      if (!(await confirmLibraryGate(live))) {
+        batchHint.value = t('已跳过未挂库的分镜，其余继续。');
+        continue;
+      }
+      const { extendFrom, note, forcePreviousFrame } = await resolveShotExtend(live);
+      progress.value = t('按顺序生成分镜 {index}/{total}', { index: i + 1, total: missing.length })
+        + (note ? ' · ' + note : '');
+      live.status = 'running';
+      live.error = '';
+      try {
+        await executeNode(live, controller.signal, extendFrom, forcePreviousFrame);
+        await inspectGeneratedShot(live, controller.signal);
+      } catch (error) {
+        if (controller.signal.aborted) break;
+        live.status = 'failed';
+        live.error = error instanceof Error ? error.message : t('生成失败');
+        batchHint.value = t('分镜「{title}」失败，已保留其他已完成镜头。可点「重试失败分镜」。', {
+          title: live.title || t('分镜 {index}', { index: i + 1 }),
+        });
+      }
+    }
+  } finally {
+    endRun();
+    if (running.value === controller) running.value = null;
+    scheduleAutoAssemble(film.id);
+    if (!batchHint.value.includes('失败')) batchHint.value = t('缺失分镜已按顺序处理完毕。');
   }
 }
 
@@ -770,6 +957,14 @@ async function assembleReadyFilm(id: string, signature?: string) {
     }
     (film as FilmNode & { assembleSignature?: string }).assembleSignature = signature || '';
     film.status = 'success';
+    const actual = assembly.shots.reduce((sum, shot) => sum + shot.duration, 0);
+    const assembledCheck = checkAssembledDuration(actual, film.params.targetSeconds ?? actual);
+    if (!assembledCheck.ok) {
+      film.error = assembledCheck.message;
+      notify(assembledCheck.message);
+    } else {
+      film.error = '';
+    }
   } catch (error) {
     if (!controller.signal.aborted && token === autoAssembleToken) {
       film.status = 'failed';
@@ -1127,7 +1322,10 @@ async function generateWorkshopScript() {
       },
     }));
     if (data.title) rename(data.title);
-    scriptNotice.value = t('已生成脚本和风格圣经。可再按脚本生成分镜清单。');
+    const beats = storyBeatCoverage(data.script || '');
+    scriptNotice.value = beats.ok
+      ? t('已生成脚本和风格圣经。可再按脚本生成分镜清单。')
+      : (t('已生成脚本和风格圣经。') + ' ' + beats.message);
   } catch (error) {
     if (!controller.signal.aborted) {
       scriptNotice.value = '';
@@ -1222,7 +1420,14 @@ async function generateWorkshopShotList(filmId?: string) {
       anchor = data;
     }
     if (assignment.clear.length) flow.removeNodes(assignment.clear);
-    scriptNotice.value = t('已写入 {count} 个分镜（含对白、音效、景别、运镜和角色关联）。', { count: shots.length });
+    const durationCheck = checkShotDurationSum(shots.map(shot => ({ params: { duration: shot.seconds } })), targetLength);
+    const beatCheck = storyBeatCoverage(shots.map(shot => shot.prompt).join('\n'));
+    scriptNotice.value = [
+      t('已写入 {count} 个分镜（含对白、音效、景别、运镜和角色关联）。', { count: shots.length }),
+      durationCheck.message,
+      beatCheck.ok ? '' : beatCheck.message,
+    ].filter(Boolean).join(' ');
+    if (!durationCheck.ok) notify(durationCheck.message);
   } catch (error) {
     if (!controller.signal.aborted) {
       scriptNotice.value = '';
@@ -1351,23 +1556,30 @@ async function retryFailedShots(filmId: string) {
   const controller = new AbortController();
   running.value = controller;
   beginRun();
+  batchHint.value = t('正在重试失败分镜…');
   try {
     for (const shot of failed) {
       if (controller.signal.aborted) break;
-      shot.status = 'running';
-      shot.error = '';
+      const live = nodes.value.find(item => item.id === shot.id)?.data as FilmNode | undefined;
+      if (!live) continue;
+      if (!(await confirmLibraryGate(live))) continue;
+      const { extendFrom, forcePreviousFrame } = await resolveShotExtend(live);
+      live.status = 'running';
+      live.error = '';
       try {
-        await executeNode(shot, controller.signal);
+        await executeNode(live, controller.signal, extendFrom, forcePreviousFrame);
+        await inspectGeneratedShot(live, controller.signal);
       } catch (error) {
         if (controller.signal.aborted) break;
-        shot.status = 'failed';
-        shot.error = error instanceof Error ? error.message : t('生成失败');
+        live.status = 'failed';
+        live.error = error instanceof Error ? error.message : t('生成失败');
       }
     }
   } finally {
     endRun();
     if (running.value === controller) running.value = null;
     scheduleAutoAssemble(filmId);
+    batchHint.value = t('失败分镜重试已结束。');
   }
 }
 

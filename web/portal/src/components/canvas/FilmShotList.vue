@@ -43,6 +43,18 @@
       <strong>{{ t('成片') }}</strong>
       <span>{{ filmSummary }}</span>
     </button>
+
+    <div v-if="film && shots.length" class="studio-shot-batch">
+      <button type="button" class="is-primary" :disabled="busy || !missingCount" @click="emit('generateMissing')">
+        {{ t('按顺序生成缺失分镜') }}
+        <span v-if="missingCount" class="studio-shot-batch-count">{{ missingCount }}</span>
+      </button>
+      <button type="button" :disabled="busy || !failedCount" @click="emit('retryFailed')">
+        {{ t('重试失败分镜') }}
+        <span v-if="failedCount" class="studio-shot-batch-count">{{ failedCount }}</span>
+      </button>
+      <p v-if="batchHint" class="studio-hint">{{ batchHint }}</p>
+    </div>
   </section>
 </template>
 
@@ -58,18 +70,25 @@ const props = withDefaults(defineProps<{
   selectedId?: string;
   filmSelected?: boolean;
   busy?: boolean;
+  batchHint?: string;
 }>(), {
   film: null,
   selectedId: '',
   filmSelected: false,
   busy: false,
+  batchHint: '',
 });
 
 const emit = defineEmits<{
   select: [shotId: string];
   selectFilm: [];
   addShot: [];
+  generateMissing: [];
+  retryFailed: [];
 }>();
+
+const missingCount = computed(() => props.shots.filter(shot => !shot.mediaUrl && !shot.mediaBlob).length);
+const failedCount = computed(() => props.shots.filter(shot => shot.status === 'failed').length);
 
 function shotDuration(shot: FilmNode) {
   const hasMedia = !!(shot.mediaUrl || shot.mediaBlob);

@@ -29,7 +29,7 @@
           <input
             type="number"
             min="6"
-            max="180"
+            :max="FILM_LIMITS.targetSeconds.max"
             step="1"
             :value="film.params.targetSeconds ?? 16"
             :aria-label="t('目标时长（秒）')"
@@ -201,7 +201,7 @@
             :aria-pressed="shot.usePreviousFrame !== false"
             @click="shot.usePreviousFrame = shot.usePreviousFrame === false"
           >
-            <ImageIcon :size="13" />{{ t('用上一镜末帧作参考') }}
+            <ImageIcon :size="13" />{{ t('用上一镜真实末帧作起始画面') }}
           </button>
         </div>
         <div class="studio-inline-actions">
@@ -399,7 +399,7 @@ function setTargetSeconds(event: Event) {
   const input = event.target as HTMLInputElement;
   const value = Number(input.value);
   if (!props.film) return;
-  if (!Number.isInteger(value) || value < 6 || value > 180) {
+  if (!Number.isInteger(value) || value < FILM_LIMITS.targetSeconds.min || value > FILM_LIMITS.targetSeconds.max) {
     input.value = String(props.film.params.targetSeconds ?? 16);
     return;
   }

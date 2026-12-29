@@ -100,7 +100,7 @@
       </label>
       <label class="film-workshop-check">
         <input type="checkbox" :checked="local.usePreviousFrame !== false" @change="patch({ usePreviousFrame: inputChecked($event) })" />
-        <span>{{ t('默认用上一镜末帧作本镜参考图') }}</span>
+        <span>{{ t('默认用上一镜真实末帧作为下一镜起始画面（连续动作）') }}</span>
       </label>
       <label class="film-workshop-check">
         <input type="checkbox" :checked="local.includeSubtitles !== false" @change="patch({ includeSubtitles: inputChecked($event) })" />

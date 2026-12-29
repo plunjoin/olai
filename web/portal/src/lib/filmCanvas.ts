@@ -4,6 +4,10 @@ import {
   serializeWorkshop, workshopPromptLines, shotDialogueLines, collectVideoFrameLayers,
   type FilmWorkshop,
 } from './filmWorkshop';
+import {
+  FILM_TARGET_SECONDS_MAX, FILM_TARGET_SECONDS_MIN,
+  shotBridgeLines, shotLibraryGate, checkShotDurationSum,
+} from './filmContinuity';
 
 /**
  * 短片工坊画布（原视频画布）。
@@ -44,6 +48,8 @@ export const FILM_LIMITS = {
   /** 一次拆分镜最多这么多段。漫剧一集常超过 12；再多会续拆或提示节点上限。 */
   boardShots: 36,
   imageRefs: 4,
+  /** 成片目标总时长（秒）。漫剧一集常到五分钟。 */
+  targetSeconds: { min: FILM_TARGET_SECONDS_MIN, max: FILM_TARGET_SECONDS_MAX },
   chatSeconds: { min: 3, max: 10 },
   taskSeconds: { min: 3, max: 15 },
 } as const;
@@ -460,7 +466,7 @@ export function filmHeldReason(node: FilmNode, nodes: FilmNode[], edges: FilmEdg
     : t('先给分镜 {index}「{title}」写提示词、镜头卡或挂上参考，或上传一段视频。', { index: missing.index, title: missing.node.title });
 }
 
-export function planFilmGeneration(node: FilmNode, nodes: FilmNode[], edges: FilmEdge[], videoMode: FilmVideoMode, workshop?: FilmWorkshop, extendFrom?: string): FilmPlan {
+export function planFilmGeneration(node: FilmNode, nodes: FilmNode[], edges: FilmEdge[], videoMode: FilmVideoMode, workshop?: FilmWorkshop, extendFrom?: string, forcePreviousFrame?: boolean): FilmPlan {
   if (node.kind === 'film') {
     return { ok: false, reason: t('成片由连入的分镜在本机拼接，不单独生成。') };
   }
@@ -544,10 +550,13 @@ export function planFilmGeneration(node: FilmNode, nodes: FilmNode[], edges: Fil
     previousShot: previous,
     videoMode,
     extendFrom,
+    continuityIntent: forcePreviousFrame ? 'continue-action' : undefined,
   });
   const notices: string[] = [];
   if (hasVideoRef) notices.push(t('参考视频不能直接传给视频接口，已把抽帧画面分析写进提示词。'));
   if (collected.note) notices.push(collected.note);
+  const libraryGate = shotLibraryGate(node, workshop);
+  if (libraryGate.block) notices.push(libraryGate.message);
   if (collected.extend) {
     return {
       ok: true, kind: 'video', prompt, seconds, ratio, resolution,
@@ -594,6 +603,7 @@ export function filmStoryPrompt(node: FilmNode, nodes: FilmNode[], edges: FilmEd
   if (!film) return own;
   const shots = filmRefs(nodes, edges, film.id).filter(ref => ref.node.kind === 'video');
   const index = shots.findIndex(ref => ref.node.id === node.id);
+  const previous = index > 0 ? shots[index - 1]?.node : undefined;
   const earlier = shots.slice(Math.max(0, index - 3), Math.max(0, index))
     .map(ref => asText(ref.node.prompt.trim() || ref.node.dialogue?.trim() || '', 120))
     .filter(Boolean);
@@ -601,11 +611,14 @@ export function filmStoryPrompt(node: FilmNode, nodes: FilmNode[], edges: FilmEd
   const lines: string[] = [];
   if (plot) lines.push(t('整条片子：{idea}', { idea: plot }));
   if (earlier.length) lines.push(t('前面的分镜：{shots}', { shots: earlier.join(' / ') }));
+  for (const bridge of shotBridgeLines(previous, node)) lines.push(bridge);
   if (own) lines.push(own);
   return lines.join('\n');
 }
 
 /** 成片顺序里本镜的前一个视频分镜。 */
+export { shotLibraryGate, checkShotDurationSum, FILM_TARGET_SECONDS_MAX, FILM_TARGET_SECONDS_MIN } from './filmContinuity';
+
 export function previousFilmShot(nodeId: string, nodes: FilmNode[], edges: FilmEdge[]): FilmNode | undefined {
   const film = filmFedBy(nodeId, nodes, edges);
   if (!film) return undefined;
@@ -683,7 +696,7 @@ function readParams(value: unknown, kind: FilmNodeKind): FilmParams {
   if (kind === 'film') params.ratio ||= '9:16';
   if (kind === 'film' && typeof source.modelId === 'string' && ID_PATTERN.test(source.modelId)) params.modelId = source.modelId;
   const targetSeconds = typeof source.targetSeconds === 'number' ? source.targetSeconds : Number(source.targetSeconds);
-  if (kind === 'film' && Number.isInteger(targetSeconds) && targetSeconds >= 6 && targetSeconds <= 180) params.targetSeconds = targetSeconds;
+  if (kind === 'film' && Number.isInteger(targetSeconds) && targetSeconds >= FILM_LIMITS.targetSeconds.min && targetSeconds <= FILM_LIMITS.targetSeconds.max) params.targetSeconds = targetSeconds;
   const trimIn = typeof source.trimIn === 'number' ? source.trimIn : Number(source.trimIn);
   const trimOut = typeof source.trimOut === 'number' ? source.trimOut : Number(source.trimOut);
   if (kind === 'video' && Number.isFinite(trimIn) && Number.isFinite(trimOut) && trimIn >= 0 && trimIn < 30 && trimOut > trimIn && trimOut <= 30 && trimOut - trimIn >= 0.3) {
